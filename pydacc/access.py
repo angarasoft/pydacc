@@ -10,18 +10,26 @@ from .introspect_ast import Model, scan
 
 def map_(root: Path, fmt: str = "text", addons_only: bool = True) -> str:
     """Project map. By default only ``addons/`` (the project's own modules);
-    ``--all`` includes vendored code (build/odoo) and everything else."""
-    models = scan(root)
-    if addons_only:
-        models = [m for m in models if m.path.startswith("addons")]
+    ``--all`` includes vendored code (build/odoo) and everything else.
+    Virtualenvs and caches are never introspected."""
+    models = scan(root, addons_only=addons_only)
     if fmt == "json":
         return json.dumps([m.__dict__ for m in models], indent=2, ensure_ascii=False)
     return "\n".join(f"{m.module}\t{m.name}\t{m.path}" for m in models)
 
 
 def where_(root: Path, file: str) -> str:
-    """What introspection knows about a file."""
-    models = [m for m in scan(root) if m.path == file or m.path.endswith("/" + file)]
+    """What introspection knows about a file.
+
+    The project's ``addons/`` are searched first; the full tree (vendored code
+    included) only when addons has no match, so a point query on the project's
+    own file does not pay for parsing the vendored tree.
+    """
+
+    def matches(models: list[Model]) -> list[Model]:
+        return [m for m in models if m.path == file or m.path.endswith("/" + file)]
+
+    models = matches(scan(root, addons_only=True)) or matches(scan(root))
     if not models:
         return f"{file}: no introspected models"
     lines = []

@@ -8,6 +8,7 @@ slice); this one answers agent queries fast.
 from __future__ import annotations
 
 import ast
+import os
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,11 +52,39 @@ def _parse_source(source: str) -> ast.AST | None:
             return None
 
 
-def scan(root: Path) -> list[Model]:
+def _is_venv(path: Path) -> bool:
+    return (path / "pyvenv.cfg").is_file()
+
+
+def _py_files(root: Path, addons_only: bool) -> list[Path]:
+    """Python sources worth introspecting, sorted.
+
+    Virtualenvs (detected by ``pyvenv.cfg`` — they sit at arbitrary paths such
+    as ``run/env``, not only ``.venv``), caches and VCS data never carry the
+    project's models and are pruned before parsing. ``addons_only`` walks only
+    ``root/addons``: vendored code (``build/odoo``) is parsed only for the
+    explicit ``--all`` view.
+    """
+    top = root / "addons" if addons_only else root
+    if not top.is_dir():
+        return []
+    files: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(top):
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in ("__pycache__", ".git", ".venv") and not _is_venv(Path(dirpath) / d)
+        )
+        files += [Path(dirpath) / name for name in filenames if name.endswith(".py")]
+    return sorted(files)
+
+
+def scan(root: Path, addons_only: bool = False) -> list[Model]:
+    """Static model catalog. ``addons_only`` limits the walk to ``root/addons``
+    (the default view of ``map``); the full tree keeps vendored code but never
+    virtualenvs or caches."""
     models: list[Model] = []
-    for path in sorted(root.rglob("*.py")):
-        if any(part in ("__pycache__", ".venv", ".git") for part in path.parts):
-            continue
+    for path in _py_files(root, addons_only):
         try:
             source = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):

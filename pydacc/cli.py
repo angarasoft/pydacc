@@ -32,6 +32,7 @@ from .hash import content_hash, index_hash
 from .journal import SELF_COMMIT, append, parse, render, utc_now
 from .measure import measure as measure_sessions
 from .measure import report as measure_report
+from .odoo.digest import digest_text, render_json as digest_json, render_text, resolve_source
 
 DEFAULT_JOURNAL = "journal"
 
@@ -270,6 +271,19 @@ def _cmd_docs_guide(solution: str, fmt: str, audience: str) -> int:
     return 0
 
 
+def _cmd_digest(path: str, fmt: str) -> int:
+    """Essence of an Odoo test-run log instead of the raw 7–208 KB."""
+    source = resolve_source(Path(path))
+    if source is None:
+        hint = " — no run.log under it" if Path(path).is_dir() else ""
+        print(f"digest: {path} not found{hint}", file=sys.stderr)
+        return 2
+    text = source.read_text(encoding="utf-8", errors="replace")
+    d = digest_text(text, str(source))
+    print(digest_json(d) if fmt == "json" else render_text(d))
+    return 0
+
+
 def _cmd_measure(paths: list[str], fmt: str) -> int:
     """Session-log analyzer: what agent tool results spent context on."""
     files: list[Path] = []
@@ -319,6 +333,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     measure_p.add_argument("paths", nargs="+", help="session log file or a directory with *.jsonl")
     measure_p.add_argument("--format", choices=("text", "json"), default="text")
+    digest_p = sub.add_parser(
+        "digest", help="essence of an Odoo test-run log: failures, causes, path to the full log"
+    )
+    digest_p.add_argument("path", help="run.log file or a reports directory (newest run.log)")
+    digest_p.add_argument("--format", choices=("text", "json"), default="text")
 
     docs_p = sub.add_parser("docs", help="manage RFC/plan/user docs and stories as code")
     docs_sub = docs_p.add_subparsers(dest="docs_command", required=True)
@@ -373,6 +392,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_deadfields()
     if args.command == "measure":
         return _cmd_measure(args.paths, args.format)
+    if args.command == "digest":
+        return _cmd_digest(args.path, args.format)
     if args.command == "docs":
         if args.docs_command == "list":
             return _cmd_docs_list()

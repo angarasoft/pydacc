@@ -17,6 +17,10 @@ Rust one at the proof level.
 - `pydacc measure <paths> [--format json]` — session-log analyzer: what agent
   tool results (Qwen Code / Claude Code) spend context on; the same analyzer
   measures the baseline before the machine channel and the state after it.
+- `pydacc digest <run.log|reports-dir> [--format json]` — essence of an Odoo
+  test-run log (ported from the pilot's testkit): verdict, failures, demo-data
+  root causes, env-skips; always names the path to the full log and the exact
+  number of suppressed derivative lines. The runner stays in the project.
 
 ## User stories (`pydacc docs`)
 

@@ -39,26 +39,32 @@ def build_server(root: Path):
     """A read-only MCP server over the channel tools of this project tree."""
     server = _require_sdk()("pydacc")
 
-    @server.tool()
+    # structured_output=False: a plain-string return otherwise lands in BOTH
+    # structuredContent ({"result": "…"}) and content — every answer read
+    # twice by the client, twice the tokens the channel exists to save.
+    def tool(fn):
+        return server.tool(structured_output=False)(fn)
+
+    @tool
     def map(format: str = "text", all: bool = False) -> str:  # noqa: A002 — CLI flag name
         """Project map: every Odoo model of addons/ as `module<TAB>name<TAB>path`
         (read-only). `format=json` for structured output; `all=true` adds
         vendored code (build/odoo) — large, prefer the default view."""
         return map_(root, format, addons_only=not all)
 
-    @server.tool()
+    @tool
     def where(file: str) -> str:
         """What introspection knows about a Python file: the models it defines,
         their _inherit and fields (read-only). `file` is a path relative to the
         project root (or a suffix of one)."""
         return where_(root, file)
 
-    @server.tool()
+    @tool
     def refs(term: str) -> str:
         """Where a term appears in the project sources, as `file:line` (read-only)."""
         return refs_(root, term)
 
-    @server.tool()
+    @tool
     def docs_query(
         module: str | None = None,
         kind: str | None = None,
@@ -97,7 +103,7 @@ def build_server(root: Path):
             return query_xml(payload, "req" if req is not None else part)
         return query_text(payload, req if req is not None else part)
 
-    @server.tool()
+    @tool
     def digest(path: str, format: str = "text") -> str:
         """Essence of an Odoo test-run log instead of the raw 7–208 KB
         (read-only): verdict, failures with their assertion essence, demo-data

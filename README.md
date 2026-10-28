@@ -14,6 +14,9 @@ Rust one at the proof level.
 - `pydacc journal show` — print journal events with strict validation.
 - `pydacc map [--format json]` — static introspection of Python models.
 - `pydacc gate` — run the check catalog and report a verdict.
+- `pydacc measure <paths> [--format json]` — session-log analyzer: what agent
+  tool results (Qwen Code / Claude Code) spend context on; the same analyzer
+  measures the baseline before the machine channel and the state after it.
 
 ## User stories (`pydacc docs`)
 

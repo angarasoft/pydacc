@@ -30,6 +30,8 @@ from .gate import Check, has_staged, index_snapshot, run
 from .stories import AUDIENCES, compose, render_guide_json, render_guide_md, render_story_json, render_story_md
 from .hash import content_hash, index_hash
 from .journal import SELF_COMMIT, append, parse, render, utc_now
+from .measure import measure as measure_sessions
+from .measure import report as measure_report
 
 DEFAULT_JOURNAL = "journal"
 
@@ -268,6 +270,25 @@ def _cmd_docs_guide(solution: str, fmt: str, audience: str) -> int:
     return 0
 
 
+def _cmd_measure(paths: list[str], fmt: str) -> int:
+    """Session-log analyzer: what agent tool results spent context on."""
+    files: list[Path] = []
+    for raw in paths:
+        path = Path(raw)
+        if path.is_dir():
+            files += sorted(p for p in path.rglob("*.jsonl") if not p.name.endswith(".ledger.jsonl"))
+        elif path.exists():
+            files.append(path)
+        else:
+            print(f"measure: {path} not found", file=sys.stderr)
+            return 2
+    if not files:
+        print("measure: no session logs (*.jsonl) found", file=sys.stderr)
+        return 2
+    print(measure_report(measure_sessions(files), fmt))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="pydacc", description="DACC methodology for Python")
     parser.add_argument("--version", action="version", version=f"pydacc {__version__}")
@@ -293,6 +314,11 @@ def main(argv: list[str] | None = None) -> int:
     refs_p = sub.add_parser("refs", help="where a term appears")
     refs_p.add_argument("term")
     sub.add_parser("deadfields", help="dead-field candidates (defined but never referenced)")
+    measure_p = sub.add_parser(
+        "measure", help="what agent tool results spent context on (session log analyzer)"
+    )
+    measure_p.add_argument("paths", nargs="+", help="session log file or a directory with *.jsonl")
+    measure_p.add_argument("--format", choices=("text", "json"), default="text")
 
     docs_p = sub.add_parser("docs", help="manage RFC/plan/user docs and stories as code")
     docs_sub = docs_p.add_subparsers(dest="docs_command", required=True)
@@ -345,6 +371,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_refs(args.term)
     if args.command == "deadfields":
         return _cmd_deadfields()
+    if args.command == "measure":
+        return _cmd_measure(args.paths, args.format)
     if args.command == "docs":
         if args.docs_command == "list":
             return _cmd_docs_list()

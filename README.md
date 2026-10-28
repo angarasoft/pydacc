@@ -21,6 +21,11 @@ Rust one at the proof level.
   test-run log (ported from the pilot's testkit): verdict, failures, demo-data
   root causes, env-skips; always names the path to the full log and the exact
   number of suppressed derivative lines. The runner stays in the project.
+- `pydacc docs query [--module M] [--kind K] [--ident N] [--part P] [--req ID]`
+  — point query over the docs registry: a decision card with the computed
+  status (supersedes included), one requirement by ident, the scenarios/tests
+  of a story, P0-not-implemented backlogs — the answer in hundreds of bytes
+  instead of the 14–76 KB render or source file.
 
 ## User stories (`pydacc docs`)
 

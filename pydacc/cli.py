@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -33,6 +34,7 @@ from .journal import SELF_COMMIT, append, parse, render, utc_now
 from .measure import measure as measure_sessions
 from .measure import report as measure_report
 from .odoo.digest import digest_text, render_json as digest_json, render_text, resolve_source
+from .query import PARTS, QueryError, render_text as query_text, run_query
 
 DEFAULT_JOURNAL = "journal"
 
@@ -236,6 +238,26 @@ def _cmd_docs_render(module: str | None, kind: str | None, ident: str | None, fm
     return 0
 
 
+def _cmd_docs_query(
+    module: str | None, kind: str | None, ident: str | None, part: str,
+    req: str | None, priority: str | None, implementation: str | None, fmt: str,
+) -> int:
+    """Point query over the docs registry: the answer, not the document."""
+    try:
+        payload = run_query(
+            _root(), module=module, kind=kind, ident=ident, part=part,
+            req=req, priority=priority, implementation=implementation,
+        )
+    except QueryError as exc:
+        print(f"docs query: {exc}", file=sys.stderr)
+        return 2
+    if fmt == "json":
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(query_text(payload, req if req is not None else part))
+    return 0
+
+
 def _cmd_docs_help(check: bool, module: str | None) -> int:
     """Per-module in-app help: ``static/help/stories.json`` of each module with stories."""
     try:
@@ -367,6 +389,21 @@ def main(argv: list[str] | None = None) -> int:
         "--audience", choices=AUDIENCES, default=None,
         help="with --solution: dev (default; tests, modules, menus) or user (end-user guide by section)",
     )
+    query_p = docs_sub.add_parser(
+        "query", help="point query over the registry: the answer, not the document"
+    )
+    query_p.add_argument("--module", help="only this module (omit: every module)")
+    query_p.add_argument("--kind", choices=("rfc", "plan", "user", "story"), default=None)
+    query_p.add_argument("--ident", default=None,
+                         help="only this document (rfc/plan/story number, or '' for the module contract)")
+    query_p.add_argument("--part", choices=PARTS, default="card",
+                         help="card (default), status, requirements, scenarios, … of the selected docs")
+    query_p.add_argument("--req", default=None,
+                         help="one requirement by ident (full what/why/affects/used_in), across modules")
+    query_p.add_argument("--priority", default=None, help="with --part requirements: only this priority")
+    query_p.add_argument("--implementation", default=None,
+                         help="with --part requirements: only this implementation status")
+    query_p.add_argument("--format", choices=("text", "json"), default="text")
 
     args = parser.parse_args(argv)
     journal = DEFAULT_JOURNAL
@@ -420,6 +457,11 @@ def main(argv: list[str] | None = None) -> int:
                 print("docs render: --kind/--ident need --module", file=sys.stderr)
                 return 2
             return _cmd_docs_render(args.module, args.kind, args.ident, args.format)
+        if args.docs_command == "query":
+            return _cmd_docs_query(
+                args.module, args.kind, args.ident, args.part,
+                args.req, args.priority, args.implementation, args.format,
+            )
     return 2
 
 

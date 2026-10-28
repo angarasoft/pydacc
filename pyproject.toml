@@ -12,5 +12,10 @@ license = { text = "Apache-2.0" }
 [project.scripts]
 pydacc = "pydacc.cli:main"
 
+[project.optional-dependencies]
+# MCP transport (`pydacc mcp`): the only optional dependency group; the base
+# install stays dependency-free.
+mcp = ["mcp>=2.3"]
+
 [tool.setuptools.packages.find]
 include = ["pydacc*"]

@@ -360,6 +360,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     digest_p.add_argument("path", help="run.log file or a reports directory (newest run.log)")
     digest_p.add_argument("--format", choices=("text", "json"), default="text")
+    sub.add_parser(
+        "mcp", help="MCP server over stdio: read-only channel tools (needs the pydacc[mcp] extra)"
+    )
 
     docs_p = sub.add_parser("docs", help="manage RFC/plan/user docs and stories as code")
     docs_sub = docs_p.add_subparsers(dest="docs_command", required=True)
@@ -431,6 +434,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_measure(args.paths, args.format)
     if args.command == "digest":
         return _cmd_digest(args.path, args.format)
+    if args.command == "mcp":
+        from .mcp_server import main as mcp_main
+
+        return mcp_main()
     if args.command == "docs":
         if args.docs_command == "list":
             return _cmd_docs_list()

@@ -26,6 +26,10 @@ Rust one at the proof level.
   status (supersedes included), one requirement by ident, the scenarios/tests
   of a story, P0-not-implemented backlogs — the answer in hundreds of bytes
   instead of the 14–76 KB render or source file.
+- `pydacc mcp` — MCP server over stdio (optional extra `pip install
+  'pydacc[mcp]'`, official SDK): the same read-only channel tools (map, where,
+  refs, docs_query, digest) as MCP tools with schemas from the signatures.
+  The base install stays dependency-free; mutating commands stay in the CLI.
 
 ## User stories (`pydacc docs`)
 

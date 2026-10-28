@@ -20,7 +20,11 @@ SEARCH_TOOLS = {"Grep", "Glob", "grep_search", "glob"}
 SHELL_TOOLS = {"Bash", "run_shell_command", "bash"}
 
 DOCS_RE = re.compile(
-    r"__rfc__\.py$|/(rfc|plan|stories)/[^/]+\.py$|/docs/user\.md$|(^|/)(AGENTS|QWEN|CLAUDE)\.md$"
+    r"__rfc__\.py$"
+    r"|/(rfc|plan|stories)/[^/]+\.py$"
+    r"|/docs/user\.py$"
+    r"|/docs/.+\.md$"
+    r"|(^|/)(AGENTS|QWEN|CLAUDE)\.md$"
 )
 LOGS_RE = re.compile(r"\.log$|(^|/)reports/gate/")
 TESTS_RE = re.compile(

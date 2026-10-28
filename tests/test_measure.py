@@ -89,17 +89,23 @@ class MeasureTest(unittest.TestCase):
                  "input": {"file_path": "/p/addons/base/m/models.py"}},
                 {"type": "tool_use", "id": "3", "name": "Read",
                  "input": {"file_path": "/p/AGENTS.md"}},
+                {"type": "tool_use", "id": "4", "name": "Read",
+                 "input": {"file_path": "/p/docs/architecture/module_map.md"}},
+                {"type": "tool_use", "id": "5", "name": "Read",
+                 "input": {"file_path": "/p/addons/base/m/docs/user.py"}},
             ],
             results=[
                 {"type": "tool_result", "tool_use_id": "1", "content": "l" * 1000},
                 {"type": "tool_result", "tool_use_id": "2", "content": "c" * 500},
                 {"type": "tool_result", "tool_use_id": "3", "content": "d" * 300},
+                {"type": "tool_result", "tool_use_id": "4", "content": "m" * 700},
+                {"type": "tool_result", "tool_use_id": "5", "content": "u" * 250},
             ],
         )
         m = measure([root / "s.jsonl"])
         self.assertEqual(m.categories["logs"].bytes, 1000)
         self.assertEqual(m.categories["code"].bytes, 500)
-        self.assertEqual(m.categories["docs"].bytes, 300)
+        self.assertEqual(m.categories["docs"].bytes, 300 + 700 + 250)
 
     def test_rereads_counted_beyond_first(self):
         root = self._tmp()

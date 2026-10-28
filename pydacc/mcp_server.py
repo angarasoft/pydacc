@@ -17,11 +17,13 @@ from .odoo.digest import (
     digest_text,
     render_json as digest_json,
     render_text as digest_render,
+    render_xml as digest_xml,
     resolve_source,
 )
-from .query import QueryError, render_text as query_text, run_query
+from .query import QueryError, render_text as query_text, render_xml as query_xml, run_query
 
 MISSING = "pydacc mcp: the MCP SDK is not installed — pip install 'pydacc[mcp]'"
+FORMATS = ("text", "json", "xml")
 
 
 def _require_sdk():
@@ -76,7 +78,10 @@ def build_server(root: Path):
         searched across modules. With `part=requirements`, `priority` (P0–P2)
         and `implementation` (planned/in_progress/implemented/obsolete) filter
         — e.g. the P0-not-implemented backlog. Without `module` the query runs
-        across every module."""
+        across every module. `format`: text (default, compact), json, xml
+        (self-describing tags — the most robust for deep answers)."""
+        if format not in FORMATS:
+            return f"error: format must be one of {', '.join(FORMATS)}"
         try:
             payload = run_query(
                 root, module=module, kind=kind, ident=ident, part=part,
@@ -88,6 +93,8 @@ def build_server(root: Path):
             import json
 
             return json.dumps(payload, ensure_ascii=False, indent=2)
+        if format == "xml":
+            return query_xml(payload, "req" if req is not None else part)
         return query_text(payload, req if req is not None else part)
 
     @server.tool()
@@ -96,13 +103,19 @@ def build_server(root: Path):
         (read-only): verdict, failures with their assertion essence, demo-data
         root causes, env-skips. `path` is a run.log file or a reports directory
         (its newest run.log). The answer always names the full log and the
-        exact number of suppressed lines."""
+        exact number of suppressed lines. `format`: text (default), json, xml."""
+        if format not in FORMATS:
+            return f"error: format must be one of {', '.join(FORMATS)}"
         source = resolve_source(Path(path))
         if source is None:
             return f"error: {path} not found (a run.log file or a reports directory)"
         text = source.read_text(encoding="utf-8", errors="replace")
         d = digest_text(text, str(source))
-        return digest_json(d) if format == "json" else digest_render(d)
+        if format == "json":
+            return digest_json(d)
+        if format == "xml":
+            return digest_xml(d)
+        return digest_render(d)
 
     return server
 

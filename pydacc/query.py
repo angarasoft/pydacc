@@ -14,6 +14,7 @@ Stories answer from their own file; the composed guide of a solution stays
 from __future__ import annotations
 
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from .docs import Located, effective_status, loaded_docs, loaded_stories
 from .spec import PRIORITIES, Doc, Implementation, Ref, Story
@@ -349,3 +350,42 @@ def render_text(payload: list[dict], part: str) -> str:
             if block["requirements"]:
                 lines.append(f"  requirements {', '.join(block['requirements'])}")
     return "\n".join(lines)
+
+
+# --- XML rendering ----------------------------------------------------------
+
+
+def _xml_item_name(block: dict, part: str) -> str:
+    if "doc" in block:
+        return "requirement"      # --req match
+    if "role" in block:
+        return "story"            # story card
+    if part in ("scenarios", "steps", "implements"):
+        return "story"
+    if part == "status":
+        return "status"
+    return "doc"
+
+
+def _xml_field(name: str, value) -> str:
+    """Deterministic dict/scalar/list → XML; payload keys are our own field
+    names, so they are always legal element names."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):  # before str/int: bool is an int subclass
+        value = "true" if value else "false"
+    if isinstance(value, (str, int, float)):
+        return f"<{name}>{escape(str(value))}</{name}>"
+    if isinstance(value, list):
+        if not value:
+            return f"<{name}/>"
+        item = name[:-1] if name.endswith("s") and len(name) > 1 else "item"
+        return f"<{name}>" + "".join(_xml_field(item, v) for v in value) + f"</{name}>"
+    children = "".join(_xml_field(k, v) for k, v in value.items())
+    return f"<{name}>{children}</{name}>" if children else f"<{name}/>"
+
+
+def render_xml(payload: list[dict], part: str) -> str:
+    items = "\n".join("  " + _xml_field(_xml_item_name(b, part), b) for b in payload)
+    inner = f"\n{items}\n" if items else ""
+    return f'<answer part="{escape(part)}" count="{len(payload)}">{inner}</answer>'

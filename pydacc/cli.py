@@ -33,8 +33,14 @@ from .hash import content_hash, index_hash
 from .journal import SELF_COMMIT, append, parse, render, utc_now
 from .measure import measure as measure_sessions
 from .measure import report as measure_report
-from .odoo.digest import digest_text, render_json as digest_json, render_text, resolve_source
-from .query import PARTS, QueryError, render_text as query_text, run_query
+from .odoo.digest import (
+    digest_text,
+    render_json as digest_json,
+    render_text,
+    render_xml as digest_xml,
+    resolve_source,
+)
+from .query import PARTS, QueryError, render_text as query_text, render_xml as query_xml, run_query
 
 DEFAULT_JOURNAL = "journal"
 
@@ -253,6 +259,8 @@ def _cmd_docs_query(
         return 2
     if fmt == "json":
         print(json.dumps(payload, ensure_ascii=False, indent=2))
+    elif fmt == "xml":
+        print(query_xml(payload, "req" if req is not None else part))
     else:
         print(query_text(payload, req if req is not None else part))
     return 0
@@ -302,7 +310,12 @@ def _cmd_digest(path: str, fmt: str) -> int:
         return 2
     text = source.read_text(encoding="utf-8", errors="replace")
     d = digest_text(text, str(source))
-    print(digest_json(d) if fmt == "json" else render_text(d))
+    if fmt == "json":
+        print(digest_json(d))
+    elif fmt == "xml":
+        print(digest_xml(d))
+    else:
+        print(render_text(d))
     return 0
 
 
@@ -359,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
         "digest", help="essence of an Odoo test-run log: failures, causes, path to the full log"
     )
     digest_p.add_argument("path", help="run.log file or a reports directory (newest run.log)")
-    digest_p.add_argument("--format", choices=("text", "json"), default="text")
+    digest_p.add_argument("--format", choices=("text", "json", "xml"), default="text")
     sub.add_parser(
         "mcp", help="MCP server over stdio: read-only channel tools (needs the pydacc[mcp] extra)"
     )
@@ -406,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
     query_p.add_argument("--priority", default=None, help="with --part requirements: only this priority")
     query_p.add_argument("--implementation", default=None,
                          help="with --part requirements: only this implementation status")
-    query_p.add_argument("--format", choices=("text", "json"), default="text")
+    query_p.add_argument("--format", choices=("text", "json", "xml"), default="text")
 
     args = parser.parse_args(argv)
     journal = DEFAULT_JOURNAL

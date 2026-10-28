@@ -17,15 +17,18 @@ Rust one at the proof level.
 - `pydacc measure <paths> [--format json]` — session-log analyzer: what agent
   tool results (Qwen Code / Claude Code) spend context on; the same analyzer
   measures the baseline before the machine channel and the state after it.
-- `pydacc digest <run.log|reports-dir> [--format json]` — essence of an Odoo
-  test-run log (ported from the pilot's testkit): verdict, failures, demo-data
-  root causes, env-skips; always names the path to the full log and the exact
-  number of suppressed derivative lines. The runner stays in the project.
+- `pydacc digest <run.log|reports-dir> [--format text|json|xml]` — essence
+  of an Odoo test-run log (ported from the pilot's testkit): verdict, failures,
+  demo-data root causes, env-skips; always names the path to the full log and
+  the exact number of suppressed derivative lines. The runner stays in the
+  project.
 - `pydacc docs query [--module M] [--kind K] [--ident N] [--part P] [--req ID]`
-  — point query over the docs registry: a decision card with the computed
-  status (supersedes included), one requirement by ident, the scenarios/tests
-  of a story, P0-not-implemented backlogs — the answer in hundreds of bytes
-  instead of the 14–76 KB render or source file.
+  `[--format text|json|xml]` — point query over the docs registry: a decision
+  card with the computed status (supersedes included), one requirement by
+  ident, the scenarios/tests of a story, P0-not-implemented backlogs — the
+  answer in hundreds of bytes instead of the 14–76 KB render or source file.
+  `xml` is the self-describing view (≈ json in size, ~2.4× text) — for deep
+  answers and weaker models; `text` stays the default.
 - `pydacc mcp` — MCP server over stdio (optional extra `pip install
   'pydacc[mcp]'`, official SDK): the same read-only channel tools (map, where,
   refs, docs_query, digest) as MCP tools with schemas from the signatures.

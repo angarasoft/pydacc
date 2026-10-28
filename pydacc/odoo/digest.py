@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from xml.sax.saxutils import escape, quoteattr
 
 from .logparse import Report, demo_failures, parse_log
 
@@ -95,3 +96,28 @@ def render_text(d: dict) -> str:
 
 def render_json(d: dict) -> str:
     return json.dumps(d, indent=2, ensure_ascii=False) + "\n"
+
+
+def render_xml(d: dict) -> str:
+    """Self-describing XML view of the digest (test ids and module names are
+    attribute values — dots are not legal in element names)."""
+    v, log, dig = d["verdict"], d["log"], d["digest"]
+    lines = [
+        f"<digest source={quoteattr(d['source'])} format=\"{d['format']}\">",
+        f"  <log bytes=\"{log['bytes']}\" lines=\"{log['lines']}\"/>",
+        f"  <suppressed lines=\"{dig['suppressed_lines']}\"/>",
+        f"  <verdict loaded=\"{str(v['loaded']).lower()}\" tests=\"{v['tests']}\""
+        f" problems=\"{v['problems']}\" env_skips=\"{v['env_skips']}\""
+        f" skipped=\"{v['skipped']}\" demo_failures=\"{v['demo_failures']}\"/>",
+    ]
+    for test_id, msg in d["problems"].items():
+        lines.append(f"  <problem test={quoteattr(test_id)}>{escape(msg)}</problem>")
+    for module, msg in d["demo_failures"].items():
+        lines.append(f"  <demo module={quoteattr(module)}>{escape(msg)}</demo>")
+    env = set(_report_from(d).env_skips)
+    for test_id, reason in d["skipped"].items():
+        env_attr = ' env="true"' if test_id in env else ""
+        lines.append(f"  <skip test={quoteattr(test_id)}{env_attr}>{escape(reason)}</skip>")
+    lines.append(f"  <full_log>{escape(d['source'])}</full_log>")
+    lines.append("</digest>")
+    return "\n".join(lines)

@@ -8,6 +8,7 @@ from pydacc.odoo.digest import (
     newest_log,
     render_json,
     render_text,
+    render_xml,
     resolve_source,
 )
 from pydacc.odoo.logparse import Report, demo_failures, parse_log
@@ -150,6 +151,69 @@ class DigestTest(unittest.TestCase):
     def test_failed_helper_on_ported_report(self):
         rep = parse_log(FIXTURE_LOG)
         self.assertIsInstance(rep, Report)
+
+
+ESC_LOG = """2026-10-28 10:00:00,000 100 INFO ? odoo.modules.registry: module loaded
+2026-10-28 10:00:03,000 100 ERROR ? Failed: odoo.addons.hrm_core.tests.test_esc.TestEsc.test_esc - AssertionError: a < b & c
+2026-10-28 10:00:04,000 100 INFO ? 1 failed, 0 error(s) of 12 tests when loading database x
+"""
+
+
+class DigestXmlTest(unittest.TestCase):
+    def test_xml_parses_and_carries_fields(self):
+        import xml.etree.ElementTree as ET
+
+        d = digest_text(FAIL_LOG, "reports/gate/1/run.log")
+        root = ET.fromstring(render_xml(d))
+        self.assertEqual(root.tag, "digest")
+        self.assertEqual(root.get("source"), "reports/gate/1/run.log")
+        self.assertEqual(root.find("verdict").get("tests"), "12")
+        self.assertEqual(root.find("verdict").get("loaded"), "true")
+        problems = root.findall("problem")
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].get("test").endswith("test_hire"))
+        self.assertIn("AssertionError", problems[0].text)
+        self.assertEqual(root.findtext("full_log"), "reports/gate/1/run.log")
+        self.assertEqual(root.find("suppressed").get("lines"), str(d["digest"]["suppressed_lines"]))
+
+    def test_xml_escapes_markup_in_messages(self):
+        import xml.etree.ElementTree as ET
+
+        d = digest_text(ESC_LOG, "x/run.log")
+        problem = ET.fromstring(render_xml(d)).find("problem")
+        self.assertIn("a < b & c", problem.text)
+
+    def test_xml_env_skip_and_demo(self):
+        import xml.etree.ElementTree as ET
+
+        d = digest_text(DEMO_LOG + SKIP_LOG, "x/run.log")
+        root = ET.fromstring(render_xml(d))
+        self.assertEqual(root.find("demo").get("module"), "hrm_core")
+        self.assertIn("ValidationError", root.find("demo").text)
+        skips = root.findall("skip")
+        envs = [s for s in skips if s.get("env") == "true"]
+        self.assertEqual(len(envs), 1)
+        self.assertIn("chrome", envs[0].text)
+
+    def test_cli_xml_format(self):
+        import contextlib
+        import io
+        import os
+        import xml.etree.ElementTree as ET
+
+        from pydacc.cli import main
+
+        log = _log(FAIL_LOG)
+        out, err = io.StringIO(), io.StringIO()
+        cwd = os.getcwd()
+        os.chdir(log.parent.parent)
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = main(["digest", str(log), "--format", "xml"])
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(code, 0)
+        self.assertEqual(ET.fromstring(out.getvalue()).tag, "digest")
 
 
 if __name__ == "__main__":

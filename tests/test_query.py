@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from pydacc.cli import main
-from pydacc.query import QueryError, run_query
+from pydacc.query import QueryError, render_xml, run_query
 from pydacc.spec import PRIORITIES  # noqa: F401 — держит импорт спецификации рядом
 
 SECTIONS_PY = (
@@ -150,60 +150,139 @@ class RunQueryTest(unittest.TestCase):
             run_query(tree, module="hrm_core", part="requirements", priority="P2")
 
 
+def _cli(root: Path, *argv: str) -> tuple[int, str, str]:
+    import contextlib
+    import io
+    import os
+
+    out, err = io.StringIO(), io.StringIO()
+    cwd = os.getcwd()
+    os.chdir(root)
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(["docs", "query", *argv])
+    finally:
+        os.chdir(cwd)
+    return code, out.getvalue(), err.getvalue()
+
+
 class QueryCliTest(unittest.TestCase):
-    def _cli(self, root: Path, *argv: str) -> tuple[int, str, str]:
-        import contextlib, io, os
-
-        out, err = io.StringIO(), io.StringIO()
-        cwd = os.getcwd()
-        os.chdir(root)
-        try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = main(["docs", "query", *argv])
-        finally:
-            os.chdir(cwd)
-        return code, out.getvalue(), err.getvalue()
-
     def test_card_text(self):
-        code, out, _ = self._cli(_tree(), "--module", "hrm_core", "--kind", "rfc", "--ident", "0001")
+        code, out, _ = _cli(_tree(), "--module", "hrm_core", "--kind", "rfc", "--ident", "0001")
         self.assertEqual(code, 0)
         self.assertIn("hrm_core::rfc/0001 [accepted→superseded]", out)
         self.assertIn("superseded by hrm_core::rfc/0002", out)
 
     def test_card_json(self):
-        code, out, _ = self._cli(_tree(), "--module", "hrm_core", "--kind", "rfc", "--ident", "0001",
-                                 "--format", "json")
+        code, out, _ = _cli(_tree(), "--module", "hrm_core", "--kind", "rfc", "--ident", "0001",
+                            "--format", "json")
         self.assertEqual(code, 0)
         data = json.loads(out)
         self.assertEqual(data[0]["effective_status"], "superseded")
 
     def test_req_text(self):
-        code, out, _ = self._cli(_tree(), "--req", "HRM-EFF-01")
+        code, out, _ = _cli(_tree(), "--req", "HRM-EFF-01")
         self.assertEqual(code, 0)
         self.assertIn("HRM-EFF-01 · hrm_core::rfc/0001 · P0 · planned", out)
         self.assertIn("why: Требование ТК", out)
 
     def test_requirements_filter_text(self):
-        code, out, _ = self._cli(_tree(), "--part", "requirements", "--priority", "P0")
+        code, out, _ = _cli(_tree(), "--part", "requirements", "--priority", "P0")
         self.assertEqual(code, 0)
         self.assertIn("HRM-EFF-01 P0 planned", out)
         self.assertNotIn("HRM-EFF-02", out)
 
     def test_scenarios_text(self):
-        code, out, _ = self._cli(_tree(), "--kind", "story", "--part", "scenarios")
+        code, out, _ = _cli(_tree(), "--kind", "story", "--part", "scenarios")
         self.assertEqual(code, 0)
         self.assertIn("S1 «Приём с будущей даты»", out)
         self.assertIn("tests: hrm_core.tests.test_hire.TestHire.test_hire", out)
 
     def test_no_match_exit_2(self):
-        code, _, err = self._cli(_tree(), "--module", "nope")
+        code, _, err = _cli(_tree(), "--module", "nope")
         self.assertEqual(code, 2)
         self.assertIn("no docs match", err)
 
     def test_bad_filter_exit_2(self):
-        code, _, err = self._cli(_tree(), "--part", "requirements", "--priority", "P9")
+        code, _, err = _cli(_tree(), "--part", "requirements", "--priority", "P9")
         self.assertEqual(code, 2)
         self.assertIn("unknown priority", err)
+
+
+class QueryXmlTest(unittest.TestCase):
+    def _et(self, payload: list[dict], part: str):
+        import xml.etree.ElementTree as ET
+
+        return ET.fromstring(render_xml(payload, part))
+
+    def test_doc_card_xml(self):
+        root = self._et(run_query(_tree(), module="hrm_core", kind="rfc", ident="0001"), "card")
+        self.assertEqual(root.tag, "answer")
+        self.assertEqual(root.get("part"), "card")
+        self.assertEqual(root.get("count"), "1")
+        doc = root.find("doc")
+        self.assertEqual(doc.findtext("key"), "hrm_core::rfc/0001")
+        self.assertEqual(doc.findtext("status"), "accepted")
+        self.assertEqual(doc.findtext("effective_status"), "superseded")
+        self.assertEqual(doc.findtext("superseded_by/item"), "hrm_core::rfc/0002")
+        self.assertEqual(doc.findtext("requirements"), "2")
+
+    def test_req_match_xml(self):
+        root = self._et(run_query(_tree(), req="HRM-EFF-01"), "req")
+        r = root.find("requirement")
+        self.assertEqual(r.findtext("doc"), "hrm_core::rfc/0001")
+        self.assertEqual(r.findtext("priority"), "P0")
+        self.assertEqual(r.findtext("used_in/item"), "menu_reports")
+
+    def test_story_scenarios_xml(self):
+        root = self._et(run_query(_tree(), kind="story", part="scenarios"), "scenarios")
+        s = root.find("story/scenarios/scenario")
+        self.assertEqual(s.findtext("ident"), "S1")
+        self.assertEqual(s.findtext("title"), "Приём с будущей даты")
+        self.assertEqual(s.findtext("tests/test"), "hrm_core.tests.test_hire.TestHire.test_hire")
+
+    def test_status_and_requirements_xml(self):
+        tree = _tree()
+        root = self._et(run_query(tree, module="hrm_core", kind="rfc", ident="0001", part="status"), "status")
+        st = root.find("status")
+        self.assertEqual(st.findtext("declared"), "accepted")
+        self.assertEqual(st.findtext("effective"), "superseded")
+        root = self._et(
+            run_query(tree, module="hrm_core", part="requirements", priority="P0"), "requirements"
+        )
+        reqs = root.findall("doc/requirements/requirement")
+        self.assertEqual([r.findtext("ident") for r in reqs], ["HRM-EFF-01"])
+
+    def test_xml_escapes_markup(self):
+        root_dir = Path(tempfile.mkdtemp())
+        mod = root_dir / "addons" / "base" / "m"
+        mod.mkdir(parents=True)
+        (mod / "__rfc__.py").write_text(
+            "from pydacc.spec import rfc, Status\n"
+            'RFC = rfc(module="m", title="A & B <тест>", status=Status.DRAFT, summary="x & y")\n',
+            encoding="utf-8",
+        )
+        doc = self._et(run_query(root_dir, module="m", kind="rfc"), "card").find("doc")
+        self.assertEqual(doc.findtext("title"), "A & B <тест>")
+
+    def test_cli_xml(self):
+        code, out, _ = _cli(_tree(), "--module", "hrm_core", "--kind", "rfc", "--ident", "0001",
+                            "--format", "xml")
+        self.assertEqual(code, 0)
+        import xml.etree.ElementTree as ET
+
+        root = ET.fromstring(out)
+        self.assertEqual(root.get("part"), "card")
+        self.assertEqual(root.findtext("doc/key"), "hrm_core::rfc/0001")
+
+    def test_cli_req_xml(self):
+        code, out, _ = _cli(_tree(), "--req", "HRM-EFF-01", "--format", "xml")
+        self.assertEqual(code, 0)
+        import xml.etree.ElementTree as ET
+
+        root = ET.fromstring(out)
+        self.assertEqual(root.get("part"), "req")
+        self.assertEqual(root.findtext("requirement/ident"), "HRM-EFF-01")
 
 
 if __name__ == "__main__":

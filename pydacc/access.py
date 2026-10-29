@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from .introspect_ast import Model, scan
@@ -43,20 +44,30 @@ def where_(root: Path, file: str) -> str:
 
 
 def refs_(root: Path, term: str) -> str:
-    """Where a term appears, as file:line."""
+    """Where a term appears, as file:line.
+
+    Walks the project's own tree, pruning vendored code (``build/``) and
+    virtualenvs (``pyvenv.cfg``) before reading — reading the content of the
+    vendored tree made ``refs`` quadratic-slow in a project with ``build/odoo``.
+    """
     hits = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.suffix not in {".py", ".toml", ".md", ".xml", ".rs"}:
-            continue
-        if any(part in {".git", "__pycache__", "target", ".venv"} for part in path.parts):
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            continue
-        for lineno, line in enumerate(text.splitlines(), 1):
-            if term in line:
-                hits.append(f"{path.relative_to(root)}:{lineno}: {line.strip()}")
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(
+            d for d in dirnames
+            if d not in {".git", "__pycache__", ".venv", "target", "node_modules", "build"}
+            and not (Path(dirpath) / d / "pyvenv.cfg").is_file()
+        )
+        for name in sorted(filenames):
+            path = Path(dirpath) / name
+            if path.suffix not in {".py", ".toml", ".md", ".xml", ".rs"}:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            for lineno, line in enumerate(text.splitlines(), 1):
+                if term in line:
+                    hits.append(f"{path.relative_to(root)}:{lineno}: {line.strip()}")
     return "\n".join(hits) if hits else f"{term}: not found"
 
 

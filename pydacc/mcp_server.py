@@ -30,6 +30,24 @@ from .snapshot import CheckSnapshot, DocsSnapshot
 MISSING = "pydacc mcp: the MCP SDK is not installed — pip install 'pydacc[mcp]'"
 FORMATS = ("text", "json", "xml")
 CONFIG_TOOL_TIMEOUT = 120  # секунды; project command must answer within this
+ANSWER_BUDGET = 12_000  # символов: потолок текстового ответа канала
+
+
+def _cap(text: str) -> str:
+    """Обрезать текстовый ответ до бюджета по границе строки, с явной пометкой,
+    сколько упущено. Структурные форматы (json/xml) — явный запрос полного
+    вывода — не обрезаются: вызывающий сам выбрал формат."""
+    if len(text) <= ANSWER_BUDGET:
+        return text
+    cut = text[:ANSWER_BUDGET].rfind("\n")
+    if cut < 0:
+        cut = ANSWER_BUDGET
+    omitted = len(text) - cut
+    return (
+        text[:cut]
+        + f"\n… (answer truncated: {omitted} chars omitted — "
+        "refine the query or use the CLI for the full output)"
+    )
 
 
 def _require_sdk():
@@ -56,7 +74,7 @@ def _run_config_tool(root: Path, tool: dict, args: dict) -> str:
     if proc.returncode != 0:
         err = proc.stderr.strip()
         return f"error (exit {proc.returncode}): {out or err}".strip()
-    return out
+    return _cap(out)
 
 
 def _register_config_tools(server, root: Path, tools: list[dict]) -> None:
@@ -93,19 +111,20 @@ def build_server(root: Path):
         """Project map: every Odoo model of addons/ as `module<TAB>name<TAB>path`
         (read-only). `format=json` for structured output; `all=true` adds
         vendored code (build/odoo) — large, prefer the default view."""
-        return map_(root, format, addons_only=not all)
+        out = map_(root, format, addons_only=not all)
+        return out if format == "json" else _cap(out)
 
     @tool
     def where(file: str) -> str:
         """What introspection knows about a Python file: the models it defines,
         their _inherit and fields (read-only). `file` is a path relative to the
         project root (or a suffix of one)."""
-        return where_(root, file)
+        return _cap(where_(root, file))
 
     @tool
     def refs(term: str) -> str:
         """Where a term appears in the project sources, as `file:line` (read-only)."""
-        return refs_(root, term)
+        return _cap(refs_(root, term))
 
     @tool
     def docs_query(
@@ -145,7 +164,7 @@ def build_server(root: Path):
             return json.dumps(payload, ensure_ascii=False, indent=2)
         if format == "xml":
             return query_xml(payload, "req" if req is not None else part)
-        return query_text(payload, req if req is not None else part)
+        return _cap(query_text(payload, req if req is not None else part))
 
     @tool
     def digest(path: str, format: str = "text") -> str:
@@ -165,7 +184,7 @@ def build_server(root: Path):
             return digest_json(d)
         if format == "xml":
             return digest_xml(d)
-        return digest_render(d)
+        return _cap(digest_render(d))
 
     @tool
     def journal_show(work: str = "") -> str:
@@ -180,7 +199,7 @@ def build_server(root: Path):
             events = [e for e in events if e.get("work") == work or e.get("slice") == work]
         if not events:
             return "journal: no events" + (f" for {work}" if work else "")
-        return "\n".join(summarize(e) for e in events)
+        return _cap("\n".join(summarize(e) for e in events))
 
     def _modelinfo(fmt: str, payload: dict, render_text) -> str:
         if fmt not in ("text", "json"):
@@ -189,7 +208,7 @@ def build_server(root: Path):
             import json
 
             return json.dumps(payload, ensure_ascii=False, indent=2)
-        return render_text(payload)
+        return _cap(render_text(payload))
 
     @tool
     def model_fields(model: str, format: str = "text") -> str:
@@ -222,7 +241,7 @@ def build_server(root: Path):
         lines = [f"docs check: {'fresh' if not problems else f'{len(problems)} problem(s)'}"]
         lines += [f"  {p}" for p in problems]
         lines += [f"  warning: {w}" for w in soft]
-        return "\n".join(lines)
+        return _cap("\n".join(lines))
 
     # Project-specific read-only tools declared in pydacc.toml (`[[mcp-tools]]`).
     _register_config_tools(server, root, load_mcp_tools(root))

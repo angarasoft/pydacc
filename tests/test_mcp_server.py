@@ -43,6 +43,40 @@ class McpServerTest(unittest.TestCase):
         self.assertIn("pydacc[mcp]", err.getvalue())
 
 
+class CapTest(unittest.TestCase):
+    def test_short_text_untouched(self):
+        from pydacc.mcp_server import _cap
+
+        self.assertEqual(_cap("short answer"), "short answer")
+
+    def test_long_text_truncated_at_line_boundary(self):
+        from pydacc.mcp_server import ANSWER_BUDGET, _cap
+
+        lines = [f"line {i:04d} " + "x" * 40 for i in range(2000)]
+        text = "\n".join(lines)
+        out = _cap(text)
+        self.assertLessEqual(len(out), ANSWER_BUDGET + 120)
+        self.assertIn("answer truncated", out)
+        self.assertIn("refine the query", out)
+        self.assertTrue(out.endswith("for the full output)"))
+        # обрезано по границе строки: каждая строка целая
+        for ln in out.splitlines()[:-1]:
+            self.assertTrue(ln.startswith("line ") or ln.startswith("…"))
+
+    def test_omitted_count_is_exact(self):
+        from pydacc.mcp_server import _cap
+
+        text = "a\n" * 500  # 1000 chars, под бюджетом — не обрезается
+        self.assertEqual(_cap(text), text)
+
+    def test_no_newline_single_huge_line(self):
+        from pydacc.mcp_server import ANSWER_BUDGET, _cap
+
+        text = "x" * (ANSWER_BUDGET * 2)
+        out = _cap(text)
+        self.assertIn("answer truncated", out)
+
+
 class ConfigToolRunTest(unittest.TestCase):
     """`_run_config_tool` is pure subprocess — testable without the SDK."""
 

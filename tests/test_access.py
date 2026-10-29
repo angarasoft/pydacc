@@ -79,6 +79,15 @@ class RefsTest(unittest.TestCase):
         root = Path(tempfile.mkdtemp())
         self.assertIn("not found", refs_(root, "does-not-exist"))
 
+    def test_skips_vendored_build(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "addons" / "base" / "m").mkdir(parents=True)
+        (root / "addons" / "base" / "m" / "models.py").write_text("x = 1\n", encoding="utf-8")
+        (root / "build" / "odoo" / "mail").mkdir(parents=True)
+        (root / "build" / "odoo" / "mail" / "models.py").write_text("SECRET_TOKEN = 1\n", encoding="utf-8")
+        self.assertIn("addons/base/m/models.py", refs_(root, "x = 1"))
+        self.assertIn("not found", refs_(root, "SECRET_TOKEN"))
+
 
 class EmitTest(unittest.TestCase):
     def test_generates_docs(self):

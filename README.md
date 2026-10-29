@@ -37,7 +37,10 @@ Rust one at the proof level.
   'pydacc[mcp]'`, official SDK): the read-only channel tools as MCP tools with
   schemas from the signatures — map, where, refs, docs_query, docs_check,
   digest, journal_show, model_fields, xmlid, tests. The base install stays
-  dependency-free; mutating commands stay in the CLI.
+  dependency-free; mutating commands stay in the CLI. Text answers are capped
+  at a channel budget with an explicit truncation marker (json/xml are the
+  full-output formats); `refs` walks the project's own tree, pruning vendored
+  code and virtualenvs.
 
 ### Project MCP tools (`[[mcp-tools]]`)
 

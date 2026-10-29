@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from pydacc.query import run_query
-from pydacc.snapshot import DocsSnapshot
+from pydacc.snapshot import CheckSnapshot, DocsSnapshot, run_check
 
 
 def _tree() -> Path:
@@ -49,6 +49,26 @@ class DocsSnapshotTest(unittest.TestCase):
     def test_empty_tree(self):
         docs, sb, stories, problems = DocsSnapshot(Path(tempfile.mkdtemp())).registry()
         self.assertEqual((docs, sb, stories, problems), ({}, {}, {}, []))
+
+
+class CheckSnapshotTest(unittest.TestCase):
+    def test_run_check_reports_missing_sections(self):
+        problems, _ = run_check(_tree())
+        self.assertTrue(any("missing required section" in p for p in problems))
+
+    def test_empty_tree_is_fresh(self):
+        self.assertEqual(run_check(Path(tempfile.mkdtemp())), ([], []))
+
+    def test_caches_unchanged_and_reloads_on_change(self):
+        root = _tree()
+        snap = CheckSnapshot(root)
+        first = snap.check()
+        self.assertIs(snap.check(), first)  # кэш: тот же объект
+        # убрать доки из поля зрения реестра → проверка становится пустой
+        (root / "addons" / "base" / "m" / "rfc").rename(root / "addons" / "base" / "m" / "rfc_old")
+        second = snap.check()
+        self.assertIsNot(second, first)
+        self.assertEqual(second, ([], []))
 
 
 if __name__ == "__main__":

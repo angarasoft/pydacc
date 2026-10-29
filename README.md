@@ -35,8 +35,8 @@ Rust one at the proof level.
   answers and weaker models; `text` stays the default.
 - `pydacc mcp` — MCP server over stdio (optional extra `pip install
   'pydacc[mcp]'`, official SDK): the read-only channel tools as MCP tools with
-  schemas from the signatures — map, where, refs, docs_query, digest,
-  journal_show, model_fields, xmlid, tests. The base install stays
+  schemas from the signatures — map, where, refs, docs_query, docs_check,
+  digest, journal_show, model_fields, xmlid, tests. The base install stays
   dependency-free; mutating commands stay in the CLI.
 
 ### Project MCP tools (`[[mcp-tools]]`)

@@ -25,7 +25,7 @@ from .odoo.digest import (
     resolve_source,
 )
 from .query import QueryError, render_text as query_text, render_xml as query_xml, run_query
-from .snapshot import DocsSnapshot
+from .snapshot import CheckSnapshot, DocsSnapshot
 
 MISSING = "pydacc mcp: the MCP SDK is not installed — pip install 'pydacc[mcp]'"
 FORMATS = ("text", "json", "xml")
@@ -80,6 +80,7 @@ def build_server(root: Path):
     """A read-only MCP server over the channel tools of this project tree."""
     server = _require_sdk()("pydacc")
     snapshot = DocsSnapshot(root)  # one registry per process, rebuilt on hash change
+    check_snapshot = CheckSnapshot(root)  # cached docs-check result
 
     # structured_output=False: a plain-string return otherwise lands in BOTH
     # structuredContent ({"result": "…"}) and content — every answer read
@@ -210,6 +211,18 @@ def build_server(root: Path):
         helps pick the test for a scenario or a change. The story's declared
         tests are already in docs_query (--part scenarios)."""
         return _modelinfo(format, modelinfo.module_tests(root, module), modelinfo.render_tests_text)
+
+    @tool
+    def docs_check() -> str:
+        """Validate docs as code — the same as `pydacc docs check` (read-only):
+        schema, refs, supersedes graph, stories, menu/test resolution and the
+        help-export freshness. The result is cached until the tree changes, so
+        repeat calls are instant; the first call is one full validation."""
+        problems, soft = check_snapshot.check()
+        lines = [f"docs check: {'fresh' if not problems else f'{len(problems)} problem(s)'}"]
+        lines += [f"  {p}" for p in problems]
+        lines += [f"  warning: {w}" for w in soft]
+        return "\n".join(lines)
 
     # Project-specific read-only tools declared in pydacc.toml (`[[mcp-tools]]`).
     _register_config_tools(server, root, load_mcp_tools(root))

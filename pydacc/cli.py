@@ -16,7 +16,6 @@ from .deadfields import report as deadfields_report
 from .docs import (
     discover,
     effective_status,
-    freshness,
     graph_report,
     loaded_docs,
     loaded_stories,
@@ -24,9 +23,8 @@ from .docs import (
     render_md,
     status_report,
     validate,
-    warnings,
 )
-from .help import HelpError, help_exports, help_freshness, write_help
+from .help import HelpError, help_exports, write_help
 from .gate import Check, has_staged, index_snapshot, run
 from .stories import AUDIENCES, compose, render_guide_json, render_guide_md, render_story_json, render_story_md
 from .hash import content_hash, index_hash
@@ -49,6 +47,7 @@ from .odoo.digest import (
     resolve_source,
 )
 from .query import PARTS, QueryError, render_text as query_text, render_xml as query_xml, run_query
+from .snapshot import run_check
 
 DEFAULT_JOURNAL = "journal"
 
@@ -206,8 +205,7 @@ def _cmd_docs_validate() -> int:
 
 def _cmd_docs_check() -> int:
     """Validate refs/schema/supersedes graph, user.md and help export freshness (for gate)."""
-    problems = validate(_root()) + freshness(_root()) + help_freshness(_root())
-    soft = warnings(_root())
+    problems, soft = run_check(_root())
     for p in problems:
         print(p, file=sys.stderr)
     for w in soft:

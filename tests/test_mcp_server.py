@@ -43,5 +43,38 @@ class McpServerTest(unittest.TestCase):
         self.assertIn("pydacc[mcp]", err.getvalue())
 
 
+class ConfigToolRunTest(unittest.TestCase):
+    """`_run_config_tool` is pure subprocess — testable without the SDK."""
+
+    def test_runs_command_and_substitutes_params(self):
+        from pathlib import Path
+
+        from pydacc.mcp_server import _run_config_tool
+
+        tool = {
+            "name": "echo", "description": "",
+            "command": ["python3", "-c", "import sys; print(sys.argv[1])", "{x}"],
+            "params": {"x": "значение"},
+        }
+        self.assertEqual(_run_config_tool(Path("."), tool, {"x": "hello"}), "hello")
+
+    def test_nonzero_exit_reports_error(self):
+        from pathlib import Path
+
+        from pydacc.mcp_server import _run_config_tool
+
+        tool = {"name": "f", "description": "", "command": ["python3", "-c", "import sys; sys.exit(3)"], "params": {}}
+        out = _run_config_tool(Path("."), tool, {})
+        self.assertIn("error (exit 3)", out)
+
+    def test_missing_command(self):
+        from pathlib import Path
+
+        from pydacc.mcp_server import _run_config_tool
+
+        tool = {"name": "f", "description": "", "command": ["no-such-binary-xyz"], "params": {}}
+        self.assertIn("not found", _run_config_tool(Path("."), tool, {}))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -65,6 +65,18 @@ def render(record: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def summarize(record: dict[str, str]) -> str:
+    """Compact one-line rendering of a journal event (for point queries)."""
+    event = record.get("event", "")
+    subject = record.get("work") or record.get("slice") or "?"
+    parts = [event, subject, record.get("at", "")]
+    for key in ("gate", "verdict", "commit", "tree", "reason", "voids"):
+        if key in record:
+            value = record[key]
+            parts.append(f"{key}={value[:12] if key in ('tree', 'commit') else value}")
+    return " ".join(parts).strip()
+
+
 def _pair(line: str, n: int) -> tuple[str, str]:
     if "=" not in line:
         raise JournalError(n, 'expected `key = "string"`')

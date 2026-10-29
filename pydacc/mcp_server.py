@@ -9,10 +9,13 @@ commands (``pydacc commit``) stay in the CLI.
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
 from .access import map_, refs_, where_
+from .config import load_mcp_tools
+from .journal import parse, summarize
 from .odoo.digest import (
     digest_text,
     render_json as digest_json,
@@ -24,6 +27,7 @@ from .query import QueryError, render_text as query_text, render_xml as query_xm
 
 MISSING = "pydacc mcp: the MCP SDK is not installed — pip install 'pydacc[mcp]'"
 FORMATS = ("text", "json", "xml")
+CONFIG_TOOL_TIMEOUT = 120  # секунды; project command must answer within this
 
 
 def _require_sdk():
@@ -33,6 +37,41 @@ def _require_sdk():
         print(MISSING, file=sys.stderr)
         raise SystemExit(2) from exc
     return MCPServer
+
+
+def _run_config_tool(root: Path, tool: dict, args: dict) -> str:
+    """Run a project `[[mcp-tools]]` command and return its stdout as the answer."""
+    argv = [part.format(**args) for part in tool["command"]]
+    try:
+        proc = subprocess.run(
+            argv, cwd=root, capture_output=True, text=True, timeout=CONFIG_TOOL_TIMEOUT,
+        )
+    except FileNotFoundError:
+        return f"error: {argv[0]} not found"
+    except subprocess.TimeoutExpired:
+        return f"error: timed out after {CONFIG_TOOL_TIMEOUT}s"
+    out = proc.stdout.strip()
+    if proc.returncode != 0:
+        err = proc.stderr.strip()
+        return f"error (exit {proc.returncode}): {out or err}".strip()
+    return out
+
+
+def _register_config_tools(server, root: Path, tools: list[dict]) -> None:
+    """Register `[[mcp-tools]]` as MCP tools. The SDK derives the input schema
+    from the function signature, so each is a small generated function whose
+    signature carries the declared params (all required strings)."""
+    for tool in tools:
+        params = tool["params"]
+        sig = ", ".join(f"{p}: str" for p in params)
+        call = ", ".join(f"{p}={p}" for p in params)
+        src = f"def _tool({sig}) -> str:\n    return _run_config_tool(root, tool, dict({call}))\n"
+        ns = {"_run_config_tool": _run_config_tool, "root": root, "tool": tool}
+        exec(src, ns)  # noqa: S102 — generated from validated snake_case names
+        server.add_tool(
+            ns["_tool"], name=tool["name"], description=tool["description"],
+            structured_output=False,
+        )
 
 
 def build_server(root: Path):
@@ -122,6 +161,24 @@ def build_server(root: Path):
         if format == "xml":
             return digest_xml(d)
         return digest_render(d)
+
+    @tool
+    def journal_show(work: str = "") -> str:
+        """Append-only journal of landed works, pointwise (read-only). `work`
+        filters to one work slug (e.g. w-fix-x); empty shows all events. Each
+        line is one event: kind, work, time, and the key fields."""
+        path = root / "journal.toml"
+        if not path.exists():
+            return "journal: no journal.toml"
+        events = parse(path.read_text(encoding="utf-8"))
+        if work:
+            events = [e for e in events if e.get("work") == work or e.get("slice") == work]
+        if not events:
+            return "journal: no events" + (f" for {work}" if work else "")
+        return "\n".join(summarize(e) for e in events)
+
+    # Project-specific read-only tools declared in pydacc.toml (`[[mcp-tools]]`).
+    _register_config_tools(server, root, load_mcp_tools(root))
 
     return server
 

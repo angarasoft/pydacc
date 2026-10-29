@@ -27,6 +27,18 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(records[0]["event"], "started")
         self.assertEqual(records[2]["commit"], COMMIT)
 
+    def test_summarize_compact_one_line(self):
+        rec = {
+            "event": "landed", "work": "w-fix-x",
+            "at": "2026-09-11T03:15:00Z", "commit": COMMIT, "tree": TREE,
+        }
+        line = journal.summarize(rec)
+        self.assertEqual(line.split()[0], "landed")
+        self.assertIn("w-fix-x", line)
+        self.assertIn(COMMIT[:12], line)      # hash обрезан до 12
+        self.assertNotIn(COMMIT, line)
+        self.assertIn("2026-09-11T03:15:00Z", line)
+
     def test_render_parses_back(self):
         record = {
             "event": "landed",

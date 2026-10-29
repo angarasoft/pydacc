@@ -31,8 +31,29 @@ Rust one at the proof level.
   answers and weaker models; `text` stays the default.
 - `pydacc mcp` — MCP server over stdio (optional extra `pip install
   'pydacc[mcp]'`, official SDK): the same read-only channel tools (map, where,
-  refs, docs_query, digest) as MCP tools with schemas from the signatures.
-  The base install stays dependency-free; mutating commands stay in the CLI.
+  refs, docs_query, digest, journal_show) as MCP tools with schemas from the
+  signatures. The base install stays dependency-free; mutating commands stay
+  in the CLI.
+
+### Project MCP tools (`[[mcp-tools]]`)
+
+Project-specific read-only tools are declared in `pydacc.toml` — pydacc wires
+them into the server, the project owns the command (the same trust boundary as
+the gate catalog). `command` is an argv list with `{param}` placeholders, no
+shell; stdout is the answer.
+
+```toml
+[[mcp-tools]]
+name = "gate_status"
+description = "Состояние последнего прогона гейта (read-only)."
+command = ["python3", "scripts/gate_status.py"]
+
+[[mcp-tools]]
+name = "i18n_gaps"
+description = "Непереведённые строки модуля (read-only)."
+command = ["python3", "scripts/i18n_gaps.py", "--module", "{module}"]
+params = { module = "имя модуля" }
+```
 
 ## User stories (`pydacc docs`)
 

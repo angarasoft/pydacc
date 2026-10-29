@@ -149,6 +149,19 @@ class RunQueryTest(unittest.TestCase):
         with self.assertRaises(QueryError):
             run_query(tree, module="hrm_core", part="requirements", priority="P2")
 
+    def test_no_match_hints_modules_with_docs(self):
+        tree = _tree()
+        with self.assertRaises(QueryError) as ctx:
+            run_query(tree, module="nope")
+        self.assertIn("no docs match the query", str(ctx.exception))
+        self.assertIn("modules with docs: hrm_core", str(ctx.exception))
+
+    def test_no_match_without_any_docs(self):
+        empty = Path(tempfile.mkdtemp())
+        with self.assertRaises(QueryError) as ctx:
+            run_query(empty, module="nope")
+        self.assertIn("no modules have docs", str(ctx.exception))
+
 
 def _cli(root: Path, *argv: str) -> tuple[int, str, str]:
     import contextlib

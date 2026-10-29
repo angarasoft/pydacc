@@ -240,7 +240,11 @@ def run_query(
             if _matches(k, module, kind, ident):
                 entries.append((k, _doc_part(k, docs[k][0], docs[k][1], sb, part)))
     if not entries:
-        raise QueryError("no stories match the query" if kind == "story" else "no docs match the query")
+        have = sorted({k[0] for k in docs} | {k[0] for k in stories})
+        hint = f"; modules with docs: {', '.join(have)}" if have else "; no modules have docs"
+        raise QueryError(
+            ("no stories match the query" if kind == "story" else "no docs match the query") + hint
+        )
     entries.sort(key=lambda e: e[0])
     out = [payload for _, payload in entries]
     if part == "requirements" and (priority is not None or implementation is not None):

@@ -127,5 +127,43 @@ class ModuleTestsTest(unittest.TestCase):
         self.assertIn("TestHire: setUp, test_hire", out)
 
 
+class ModelinfoCliTest(unittest.TestCase):
+    def _cli(self, root: Path, *argv: str) -> tuple[int, str, str]:
+        import contextlib
+        import io
+        import os
+
+        from pydacc.cli import main
+
+        out, err = io.StringIO(), io.StringIO()
+        cwd = os.getcwd()
+        os.chdir(root)
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = main(list(argv))
+        finally:
+            os.chdir(cwd)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_model_fields_cli(self):
+        code, out, _ = self._cli(_tree(), "model_fields", "hrm.employee")
+        self.assertEqual(code, 0)
+        self.assertIn("model hrm.employee", out)
+        self.assertIn("snils", out)
+
+    def test_xmlid_cli_json(self):
+        import json
+
+        code, out, _ = self._cli(_tree(), "xmlid", "hrm_core.menu_employees", "--format", "json")
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual(data["definitions"][0]["element"], "menuitem")
+
+    def test_tests_cli(self):
+        code, out, _ = self._cli(_tree(), "tests", "hrm_core")
+        self.assertEqual(code, 0)
+        self.assertIn("TestHireDate", out)
+
+
 if __name__ == "__main__":
     unittest.main()

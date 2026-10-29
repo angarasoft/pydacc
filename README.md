@@ -13,6 +13,10 @@ Rust one at the proof level.
   (SHA-1 of the filtered `git ls-tree -r -z` listing).
 - `pydacc journal show` — print journal events with strict validation.
 - `pydacc map [--format json]` — static introspection of Python models.
+- `pydacc model_fields <model>` / `pydacc xmlid <id>` / `pydacc tests <module>`
+  (`--format text|json`) — static point queries: fields of a model with type
+  and declaring module, where an XML id is defined and inherited, the test
+  classes of a module. No Odoo runtime.
 - `pydacc gate` — run the check catalog and report a verdict.
 - `pydacc measure <paths> [--format json]` — session-log analyzer: what agent
   tool results (Qwen Code / Claude Code) spend context on; the same analyzer

@@ -33,6 +33,14 @@ from .hash import content_hash, index_hash
 from .journal import SELF_COMMIT, append, parse, render, utc_now
 from .measure import measure as measure_sessions
 from .measure import report as measure_report
+from .modelinfo import (
+    model_fields as modelinfo_model_fields,
+    module_tests as modelinfo_module_tests,
+    render_model_fields_text,
+    render_tests_text,
+    render_xmlid_text,
+    xmlid as modelinfo_xmlid,
+)
 from .odoo.digest import (
     digest_text,
     render_json as digest_json,
@@ -319,6 +327,26 @@ def _cmd_digest(path: str, fmt: str) -> int:
     return 0
 
 
+def _print_modelinfo(payload: dict, render_text, fmt: str) -> int:
+    if fmt == "json":
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(render_text(payload))
+    return 0
+
+
+def _cmd_model_fields(model: str, fmt: str) -> int:
+    return _print_modelinfo(modelinfo_model_fields(_root(), model), render_model_fields_text, fmt)
+
+
+def _cmd_xmlid(name: str, fmt: str) -> int:
+    return _print_modelinfo(modelinfo_xmlid(_root(), name), render_xmlid_text, fmt)
+
+
+def _cmd_tests(module: str, fmt: str) -> int:
+    return _print_modelinfo(modelinfo_module_tests(_root(), module), render_tests_text, fmt)
+
+
 def _cmd_measure(paths: list[str], fmt: str) -> int:
     """Session-log analyzer: what agent tool results spent context on."""
     files: list[Path] = []
@@ -373,6 +401,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     digest_p.add_argument("path", help="run.log file or a reports directory (newest run.log)")
     digest_p.add_argument("--format", choices=("text", "json", "xml"), default="text")
+    mf_p = sub.add_parser(
+        "model_fields", help="fields of an Odoo model: type, declaring module, who inherits"
+    )
+    mf_p.add_argument("model", help="model name, e.g. hrm.employee")
+    mf_p.add_argument("--format", choices=("text", "json"), default="text")
+    xmlid_p = sub.add_parser("xmlid", help="where an XML id is defined and who inherits it")
+    xmlid_p.add_argument("name", help="`module.id` or a bare id searched across modules")
+    xmlid_p.add_argument("--format", choices=("text", "json"), default="text")
+    tests_p = sub.add_parser("tests", help="test files, classes and methods of a module")
+    tests_p.add_argument("module", help="module name")
+    tests_p.add_argument("--format", choices=("text", "json"), default="text")
     sub.add_parser(
         "mcp", help="MCP server over stdio: read-only channel tools (needs the pydacc[mcp] extra)"
     )
@@ -447,6 +486,12 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_measure(args.paths, args.format)
     if args.command == "digest":
         return _cmd_digest(args.path, args.format)
+    if args.command == "model_fields":
+        return _cmd_model_fields(args.model, args.format)
+    if args.command == "xmlid":
+        return _cmd_xmlid(args.name, args.format)
+    if args.command == "tests":
+        return _cmd_tests(args.module, args.format)
     if args.command == "mcp":
         from .mcp_server import main as mcp_main
 

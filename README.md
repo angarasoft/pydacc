@@ -30,10 +30,10 @@ Rust one at the proof level.
   `xml` is the self-describing view (≈ json in size, ~2.4× text) — for deep
   answers and weaker models; `text` stays the default.
 - `pydacc mcp` — MCP server over stdio (optional extra `pip install
-  'pydacc[mcp]'`, official SDK): the same read-only channel tools (map, where,
-  refs, docs_query, digest, journal_show) as MCP tools with schemas from the
-  signatures. The base install stays dependency-free; mutating commands stay
-  in the CLI.
+  'pydacc[mcp]'`, official SDK): the read-only channel tools as MCP tools with
+  schemas from the signatures — map, where, refs, docs_query, digest,
+  journal_show, model_fields, xmlid, tests. The base install stays
+  dependency-free; mutating commands stay in the CLI.
 
 ### Project MCP tools (`[[mcp-tools]]`)
 

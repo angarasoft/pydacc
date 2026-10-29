@@ -16,6 +16,7 @@ from pathlib import Path
 from .access import map_, refs_, where_
 from .config import load_mcp_tools
 from .journal import parse, summarize
+from . import modelinfo
 from .odoo.digest import (
     digest_text,
     render_json as digest_json,
@@ -176,6 +177,36 @@ def build_server(root: Path):
         if not events:
             return "journal: no events" + (f" for {work}" if work else "")
         return "\n".join(summarize(e) for e in events)
+
+    def _modelinfo(fmt: str, payload: dict, render_text) -> str:
+        if fmt not in ("text", "json"):
+            return "error: format must be one of text, json"
+        if fmt == "json":
+            import json
+
+            return json.dumps(payload, ensure_ascii=False, indent=2)
+        return render_text(payload)
+
+    @tool
+    def model_fields(model: str, format: str = "text") -> str:
+        """Fields of an Odoo model with their type and declaring module, plus
+        who inherits the model — static across modules, no Odoo runtime
+        (read-only). Replaces grep across modules for a field's origin."""
+        return _modelinfo(format, modelinfo.model_fields(root, model), modelinfo.render_model_fields_text)
+
+    @tool
+    def xmlid(name: str, format: str = "text") -> str:
+        """Where an XML id (record, menuitem, template, view) is defined and who
+        inherits it (read-only). `name` is `module.id` or a bare id searched
+        across every module."""
+        return _modelinfo(format, modelinfo.xmlid(root, name), modelinfo.render_xmlid_text)
+
+    @tool
+    def tests(module: str, format: str = "text") -> str:
+        """Test files of a module with their classes and methods (read-only) —
+        helps pick the test for a scenario or a change. The story's declared
+        tests are already in docs_query (--part scenarios)."""
+        return _modelinfo(format, modelinfo.module_tests(root, module), modelinfo.render_tests_text)
 
     # Project-specific read-only tools declared in pydacc.toml (`[[mcp-tools]]`).
     _register_config_tools(server, root, load_mcp_tools(root))

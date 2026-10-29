@@ -17,6 +17,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from .docs import Located, effective_status, loaded_docs, loaded_stories
+from .snapshot import DocsSnapshot
 from .spec import PRIORITIES, Doc, Implementation, Ref, Story
 
 DOC_PARTS = ("card", "status", "summary", "invariants", "open-questions", "requirements", "sections")
@@ -202,6 +203,7 @@ def run_query(
     req: str | None = None,
     priority: str | None = None,
     implementation: str | None = None,
+    snapshot: DocsSnapshot | None = None,
 ) -> list[dict]:
     """Payload for ``docs query``; raises :class:`QueryError` on a bad query."""
     if part not in PARTS:
@@ -214,8 +216,11 @@ def run_query(
             f"use one of {', '.join(i.value for i in Implementation)}"
         )
 
-    docs, sb, _ = loaded_docs(root)
-    stories, _ = loaded_stories(root)
+    if snapshot is not None:
+        docs, sb, stories, _ = snapshot.registry()
+    else:
+        docs, sb, _ = loaded_docs(root)
+        stories, _ = loaded_stories(root)
 
     if req is not None:
         matches = _find_requirements(docs, req, module)

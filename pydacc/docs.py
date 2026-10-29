@@ -84,14 +84,24 @@ def _synthetic_name(loc: Located) -> str:
 
 
 def load(root: Path, loc: Located) -> Doc | Story:
-    """Import a doc module by path under a synthetic name and return its Doc
-    (or its Story for ``stories/NNNN.py``)."""
+    """Load a doc module by path under a synthetic name and return its Doc
+    (or its Story for ``stories/NNNN.py``).
+
+    Compiled from the source, not via the import system's bytecode cache: a
+    same-size edit within one mtime tick must be seen by a reloading snapshot,
+    not served stale from ``__pycache__``.
+    """
     name = _synthetic_name(loc)
     spec = importlib.util.spec_from_file_location(name, loc.path)
-    if spec is None or spec.loader is None:
+    if spec is None:
         raise ImportError(f"cannot load {loc.rel}")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    try:
+        source = loc.path.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError) as exc:
+        raise ImportError(f"cannot read {loc.rel}: {exc}") from exc
+    code = compile(source, str(loc.path), "exec")
+    exec(code, module.__dict__)
     expected = Story if loc.kind == "story" else Doc
     docs = [v for v in vars(module).values() if isinstance(v, expected)]
     if len(docs) != 1:

@@ -25,6 +25,7 @@ from .odoo.digest import (
     resolve_source,
 )
 from .query import QueryError, render_text as query_text, render_xml as query_xml, run_query
+from .snapshot import DocsSnapshot
 
 MISSING = "pydacc mcp: the MCP SDK is not installed — pip install 'pydacc[mcp]'"
 FORMATS = ("text", "json", "xml")
@@ -78,6 +79,7 @@ def _register_config_tools(server, root: Path, tools: list[dict]) -> None:
 def build_server(root: Path):
     """A read-only MCP server over the channel tools of this project tree."""
     server = _require_sdk()("pydacc")
+    snapshot = DocsSnapshot(root)  # one registry per process, rebuilt on hash change
 
     # structured_output=False: a plain-string return otherwise lands in BOTH
     # structuredContent ({"result": "…"}) and content — every answer read
@@ -132,6 +134,7 @@ def build_server(root: Path):
             payload = run_query(
                 root, module=module, kind=kind, ident=ident, part=part,
                 req=req, priority=priority, implementation=implementation,
+                snapshot=snapshot,
             )
         except QueryError as exc:
             return f"error: {exc}"

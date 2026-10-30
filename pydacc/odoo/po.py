@@ -52,20 +52,30 @@ def po_gaps(po: Path, pot: Path) -> int | str:
 
 
 def _parse_untranslated(path: Path) -> list[dict]:
-    """Untranslated msgids with their ``#:`` source locations, from a po file."""
+    """Untranslated msgids with their ``#:`` source locations, from a po file.
+
+    Непереведённым считается msgstr без единого непустого продолжения:
+    многострочный ``msgstr ""`` + ``"текст"`` — перевод, а не пробел."""
     out: list[dict] = []
     locations: list[str] = []
     msgid: str | None = None
+    msgstr: str | None = None
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("#:"):
             locations.extend(line[2:].strip().split())
         elif line.startswith("msgid "):
             msgid = line[6:].strip().strip('"')
+            msgstr = None
         elif line.startswith("msgstr "):
-            if msgid and line == 'msgstr ""':
+            msgstr = line[7:].strip().strip('"')
+        elif msgstr is not None and line.startswith('"'):
+            msgstr += line.strip().strip('"')
+        elif not line.strip():
+            if msgid and msgstr == "":
                 out.append({"msgid": msgid, "locations": locations})
-            msgid = None
-            locations = []
+            msgid, msgstr, locations = None, None, []
+    if msgid and msgstr == "":
+        out.append({"msgid": msgid, "locations": locations})
     return out
 
 
@@ -82,10 +92,13 @@ def untranslated(po: Path, pot: Path) -> list[dict] | str:
         merged, err = _merged(po, pot, tmp)
         if err:
             return err
+        filtered = Path(tmp) / "untranslated.po"
         res = subprocess.run(
-            ["msgattrib", "--untranslated", "-o", str(merged), str(merged)],
+            ["msgattrib", "--untranslated", "-o", str(filtered), str(merged)],
             capture_output=True, text=True,
         )
         if res.returncode:
             return "msgattrib: error"
-        return _parse_untranslated(merged)
+        if not filtered.is_file():  # нет непереведённых — msgattrib не пишет файл
+            return []
+        return _parse_untranslated(filtered)

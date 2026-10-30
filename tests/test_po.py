@@ -57,6 +57,45 @@ class PoTest(unittest.TestCase):
         res = untranslated(Path(tempfile.mkdtemp()) / "nope.po", _file(POT))
         self.assertEqual({r["msgid"] for r in res}, {"Hello", "World"})
 
+    @unittest.skipUnless(HAVE_GETTEXT, "gettext tools not installed")
+    def test_untranslated_all_translated_multi_line(self):
+        # многострочный msgstr — перевод, а не пробел; без непереведённых — пусто
+        po = HEADER + (
+            '#: models/foo.py:10\n'
+            'msgid "An archived position is kept as it was used; it is not edited."\n'
+            'msgstr ""\n'
+            '"Архивное назначение хранится в том виде, в каком его использовали; оно не "\n'
+            '"редактируется."\n'
+        )
+        pot = HEADER + (
+            '#: models/foo.py:10\n'
+            'msgid "An archived position is kept as it was used; it is not edited."\n'
+            'msgstr ""\n'
+        )
+        self.assertEqual(untranslated(_file(po), _file(pot)), [])
+
+    @unittest.skipUnless(HAVE_GETTEXT, "gettext tools not installed")
+    def test_untranslated_multi_line_plus_empty(self):
+        po = HEADER + (
+            '#: models/foo.py:10\n'
+            'msgid "An archived position is kept as it was used; it is not edited."\n'
+            'msgstr ""\n'
+            '"Архивное назначение хранится в том виде, в каком его использовали; оно не "\n'
+            '"редактируется."\n\n'
+            '#: models/foo.py:20\n'
+            'msgid "World"\n'
+            'msgstr ""\n'
+        )
+        pot = HEADER + (
+            '#: models/foo.py:10\n'
+            'msgid "An archived position is kept as it was used; it is not edited."\n'
+            'msgstr ""\n\n'
+            '#: models/foo.py:20\n'
+            'msgid "World"\n'
+            'msgstr ""\n'
+        )
+        self.assertEqual([r["msgid"] for r in untranslated(_file(po), _file(pot))], ["World"])
+
     def test_no_pot(self):
         self.assertEqual(po_gaps(_file(PO), Path(tempfile.mkdtemp()) / "nope.pot"), "error: no pot file")
 

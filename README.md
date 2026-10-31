@@ -36,7 +36,10 @@ Rust one at the proof level.
   ident, the scenarios/tests of a story, P0-not-implemented backlogs — the
   answer in hundreds of bytes instead of the 14–76 KB render or source file.
   `xml` is the self-describing view (≈ json in size, ~2.4× text) — for deep
-  answers and weaker models; `text` stays the default.
+  answers and weaker models; `text` stays the default. Requirements may declare
+  `evidence=(model(...), xmlid(...))` and `tests=(...)`; `docs check` then
+  computes the effective implementation from them and flags disagreement with
+  the hand-written axis, and `--implementation` filters on the effective one.
 - `pydacc mcp` — MCP server over stdio (optional extra `pip install
   'pydacc[mcp]'`, official SDK): the read-only channel tools as MCP tools with
   schemas from the signatures — map, where, refs, docs_query, docs_check,

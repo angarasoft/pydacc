@@ -362,6 +362,9 @@ def _requirement_problems(rel: str, doc: Doc, index) -> list[str]:
         for r in q.refs:
             if _key_of(r) not in index:
                 problems.append(f"{label}: ref to missing doc `{_fmt(_key_of(r))}`")
+        for ev in q.evidence:
+            if not ev.name.strip():
+                problems.append(f"{label}: evidence {ev.kind!r}: empty name")
     return problems
 
 

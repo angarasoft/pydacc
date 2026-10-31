@@ -25,6 +25,7 @@ from .odoo.digest import (
     resolve_source,
 )
 from .query import QueryError, render_text as query_text, render_xml as query_xml, run_query
+from .evidence import EvidenceContext
 from . import readiness
 from .snapshot import CheckSnapshot, DocsSnapshot
 
@@ -100,6 +101,7 @@ def build_server(root: Path):
     server = _require_sdk()("pydacc")
     snapshot = DocsSnapshot(root)  # one registry per process, rebuilt on hash change
     check_snapshot = CheckSnapshot(root)  # cached docs-check result
+    evidence_ctx = EvidenceContext(root)  # cached model/xmlid/test registries
 
     # structured_output=False: a plain-string return otherwise lands in BOTH
     # structuredContent ({"result": "…"}) and content — every answer read
@@ -146,7 +148,8 @@ def build_server(root: Path):
         `req=IDENT` returns one requirement in full (what/why/affects/used_in),
         searched across modules. With `part=requirements`, `priority` (P0–P2)
         and `implementation` (planned/in_progress/implemented/obsolete) filter
-        — e.g. the P0-not-implemented backlog. Without `module` the query runs
+        — `implementation` matches the EFFECTIVE status computed from evidence,
+        not the hand-written axis. Without `module` the query runs
         across every module. `format`: text (default, compact), json, xml
         (self-describing tags — the most robust for deep answers)."""
         if format not in FORMATS:
@@ -155,7 +158,7 @@ def build_server(root: Path):
             payload = run_query(
                 root, module=module, kind=kind, ident=ident, part=part,
                 req=req, priority=priority, implementation=implementation,
-                snapshot=snapshot,
+                snapshot=snapshot, evidence=evidence_ctx,
             )
         except QueryError as exc:
             return f"error: {exc}"

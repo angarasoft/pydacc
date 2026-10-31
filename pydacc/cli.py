@@ -574,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
                          help="one requirement by ident (full what/why/affects/used_in), across modules")
     query_p.add_argument("--priority", default=None, help="with --part requirements: only this priority")
     query_p.add_argument("--implementation", default=None,
-                         help="with --part requirements: only this implementation status")
+                         help="with --part requirements: only this EFFECTIVE implementation status (computed from evidence, not the hand-written axis)")
     query_p.add_argument("--format", choices=("text", "json", "xml"), default="text")
 
     args = parser.parse_args(argv)

@@ -26,10 +26,13 @@ def run_check(root: Path) -> tuple[list[str], list[str]]:
     ``warnings`` (soft) — the single source both the CLI and the MCP tool use.
     """
     from .docs import freshness, validate, warnings
+    from .evidence import evidence_check
     from .help import help_freshness
 
     problems = validate(root) + freshness(root) + help_freshness(root)
-    return problems, warnings(root)
+    soft = warnings(root)
+    ev_hard, ev_soft = evidence_check(root)
+    return problems + ev_hard, soft + ev_soft
 
 
 class DocsSnapshot:

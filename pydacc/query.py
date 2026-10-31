@@ -17,6 +17,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from .docs import Located, effective_status, loaded_docs, loaded_stories
+from .evidence import EvidenceContext
 from .snapshot import DocsSnapshot
 from .spec import PRIORITIES, Doc, Implementation, Ref, Story
 
@@ -80,7 +81,8 @@ def _doc_card(key: Key, loc: Located, doc: Doc, sb: dict[Key, list[Key]]) -> dic
     }
 
 
-def _doc_part(key: Key, loc: Located, doc: Doc, sb: dict[Key, list[Key]], part: str) -> dict:
+def _doc_part(key: Key, loc: Located, doc: Doc, sb: dict[Key, list[Key]], part: str,
+              evidence: "EvidenceContext | None" = None) -> dict:
     if part == "card":
         return _doc_card(key, loc, doc, sb)
     if part == "status":
@@ -110,6 +112,9 @@ def _doc_part(key: Key, loc: Located, doc: Doc, sb: dict[Key, list[Key]], part: 
             {
                 "ident": q.ident, "priority": q.priority, "target": q.target,
                 "implementation": q.implementation.value, "what": q.what,
+                "effective_implementation": (
+                    evidence.effective(q).value if evidence else q.implementation.value
+                ),
             }
             for q in doc.requirements
         ],
@@ -172,6 +177,7 @@ def _find_requirements(
     docs: dict[Key, tuple[Located, Doc]],
     req: str,
     module: str | None,
+    evidence: "EvidenceContext | None" = None,
 ) -> list[dict]:
     matches: list[dict] = []
     for key in sorted(docs):
@@ -187,6 +193,9 @@ def _find_requirements(
                         "affects": q.affects, "used_in": list(q.used_in),
                         "priority": q.priority, "target": q.target,
                         "implementation": q.implementation.value,
+                        "effective_implementation": (
+                            evidence.effective(q).value if evidence else q.implementation.value
+                        ),
                         "refs": [fmt_ref(r) for r in q.refs],
                     }
                 )
@@ -204,6 +213,7 @@ def run_query(
     priority: str | None = None,
     implementation: str | None = None,
     snapshot: DocsSnapshot | None = None,
+    evidence: "EvidenceContext | None" = None,
 ) -> list[dict]:
     """Payload for ``docs query``; raises :class:`QueryError` on a bad query."""
     if part not in PARTS:
@@ -222,8 +232,12 @@ def run_query(
         docs, sb, _ = loaded_docs(root)
         stories, _ = loaded_stories(root)
 
+    # Lazy: scans models/xml/tests only when a requirement's effective status is
+    # actually computed (part=requirements or --req), then caches per instance.
+    ctx = evidence if evidence is not None else EvidenceContext(root)
+
     if req is not None:
-        matches = _find_requirements(docs, req, module)
+        matches = _find_requirements(docs, req, module, ctx)
         if not matches:
             raise QueryError(f"requirement {req!r} not found")
         return matches
@@ -243,7 +257,7 @@ def run_query(
     if kind != "story":
         for k in sorted(docs):
             if _matches(k, module, kind, ident):
-                entries.append((k, _doc_part(k, docs[k][0], docs[k][1], sb, part)))
+                entries.append((k, _doc_part(k, docs[k][0], docs[k][1], sb, part, ctx)))
     if not entries:
         have = sorted({k[0] for k in docs} | {k[0] for k in stories})
         hint = f"; modules with docs: {', '.join(have)}" if have else "; no modules have docs"
@@ -258,7 +272,7 @@ def run_query(
                 q
                 for q in block["requirements"]
                 if (priority is None or q["priority"] == priority)
-                and (implementation is None or q["implementation"] == implementation)
+                and (implementation is None or q["effective_implementation"] == implementation)
             ]
         out = [b for b in out if b["requirements"]]
         if not out:
@@ -307,7 +321,10 @@ def render_text(payload: list[dict], part: str) -> str:
     for block in payload:
         if "doc" in block:  # --req match
             target = f" · target={block['target']}" if block["target"] else ""
-            lines.append(f"{block['ident']} · {block['doc']} · {block['priority']} · {block['implementation']}{target}")
+            impl = block["implementation"]
+            if block.get("effective_implementation") != block["implementation"]:
+                impl = f"{block['implementation']}→{block['effective_implementation']}"
+            lines.append(f"{block['ident']} · {block['doc']} · {block['priority']} · {impl}{target}")
             lines.append(f"  what: {block['what']}")
             lines.append(f"  why: {block['why']}")
             lines.append(f"  affects: {block['affects']}")
@@ -341,7 +358,10 @@ def render_text(payload: list[dict], part: str) -> str:
             lines.append(f"{key} · {len(block['requirements'])} requirements")
             for q in block["requirements"]:
                 target = f" target={q['target']}" if q["target"] else ""
-                lines.append(f"  {q['ident']} {q['priority']} {q['implementation']}{target} — {q['what']}")
+                impl = q["effective_implementation"]
+                if q["implementation"] != q["effective_implementation"]:
+                    impl = f"{q['implementation']}→{q['effective_implementation']}"
+                lines.append(f"  {q['ident']} {q['priority']} {impl}{target} — {q['what']}")
         elif part == "scenarios":
             lines.append(f"{key} · «{block['title']}» · {len(block['scenarios'])} scenarios")
             for s in block["scenarios"]:

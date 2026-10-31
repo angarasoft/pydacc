@@ -97,6 +97,27 @@ PRIORITIES: tuple[str, ...] = ("P0", "P1", "P2")
 
 
 @dataclass(frozen=True)
+class Evidence:
+    """Code-artifact evidence of a requirement: a model or an XML id.
+
+    Unlike :class:`Ref` (a link to another doc), evidence points at the CODE the
+    requirement claims to have produced — the basis for the computed
+    ``effective_implementation``.
+    """
+
+    kind: str   # "model" | "xmlid"
+    name: str   # "hrm.employee" | "module.menu_x"
+
+
+def model(name: str) -> Evidence:
+    return Evidence("model", name)
+
+
+def xmlid(name: str) -> Evidence:
+    return Evidence("xmlid", name)
+
+
+@dataclass(frozen=True)
 class Requirement:
     """Требование плана/RFC: не «добавить кнопку», а что, зачем и на что влияет.
 
@@ -106,6 +127,12 @@ class Requirement:
     why — зачем: основание (закон, форма, процесс) или бизнес-цель;
     affects — на что влияет: какие расчёты, проверки, данные меняются;
     used_in — где используется: формы, отчёты, процессы, модули-потребители.
+
+    ``implementation`` остаётся рукописным намерением автора; ``evidence``
+    (артефакты кода) и ``tests`` (точечные id приёмочных тестов) — декларация,
+    из которой `pydacc docs check` вычисляет ``effective_implementation`` и
+    ловит расхождение с рукописным. Без evidence/tests требование живёт по
+    старой семантике.
     """
 
     ident: str
@@ -117,6 +144,8 @@ class Requirement:
     target: str = ""                     # модуль, который реализует требование
     implementation: Implementation = Implementation.PLANNED
     refs: tuple[Ref, ...] = ()
+    evidence: tuple[Evidence, ...] = ()
+    tests: tuple[str, ...] = ()
 
 
 def req(
@@ -130,12 +159,16 @@ def req(
     target: str = "",
     implementation: Implementation | str = Implementation.PLANNED,
     refs: tuple[Ref, ...] = (),
+    evidence: tuple[Evidence, ...] | list[Evidence] = (),
+    tests: tuple[str, ...] | list[str] = (),
 ) -> Requirement:
     return Requirement(
         ident=ident, what=what, why=why, affects=affects, used_in=tuple(used_in),
         priority=priority, target=target,
         implementation=_implementation(implementation) or Implementation.PLANNED,
         refs=tuple(refs),
+        evidence=tuple(evidence),
+        tests=tuple(tests),
     )
 
 

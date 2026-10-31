@@ -17,6 +17,10 @@ Rust one at the proof level.
   (`--format text|json`) — static point queries: fields of a model with type
   and declaring module, where an XML id is defined and inherited, the test
   classes of a module. No Odoo runtime.
+- `pydacc req_diff` / `coverage` / `stats` / `history` (`--format text|json`) —
+  readiness and coherence: docs/code drift (PLANNED requirement whose models
+  already exist), module → artifact matrix, LOC product-vs-tests + test counts,
+  journal summary (works per day, tempo, recent). Static, no Odoo runtime.
 - `pydacc gate` — run the check catalog and report a verdict.
 - `pydacc measure <paths> [--format json]` — session-log analyzer: what agent
   tool results (Qwen Code / Claude Code) spend context on; the same analyzer
@@ -36,7 +40,8 @@ Rust one at the proof level.
 - `pydacc mcp` — MCP server over stdio (optional extra `pip install
   'pydacc[mcp]'`, official SDK): the read-only channel tools as MCP tools with
   schemas from the signatures — map, where, refs, docs_query, docs_check,
-  digest, journal_show, model_fields, xmlid, tests. The base install stays
+  digest, journal_show, model_fields, xmlid, tests, req_diff, coverage, stats,
+  history. The base install stays
   dependency-free; mutating commands stay in the CLI. Text answers are capped
   at a channel budget with an explicit truncation marker (json/xml are the
   full-output formats); `refs` walks the project's own tree, pruning vendored

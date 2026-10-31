@@ -25,6 +25,7 @@ from .odoo.digest import (
     resolve_source,
 )
 from .query import QueryError, render_text as query_text, render_xml as query_xml, run_query
+from . import readiness
 from .snapshot import CheckSnapshot, DocsSnapshot
 
 MISSING = "pydacc mcp: the MCP SDK is not installed — pip install 'pydacc[mcp]'"
@@ -242,6 +243,31 @@ def build_server(root: Path):
         lines += [f"  {p}" for p in problems]
         lines += [f"  warning: {w}" for w in soft]
         return _cap("\n".join(lines))
+
+    @tool
+    def req_diff(format: str = "text") -> str:
+        """Docs/code drift: requirements still PLANNED whose declared models
+        already exist in code (read-only). Superseded docs are skipped."""
+        return _modelinfo(format, readiness.stale_impl(root), readiness.render_stale_impl_text)
+
+    @tool
+    def coverage(format: str = "text") -> str:
+        """Module → artifact matrix: contract (__rfc__.py), rfc/plan/story/user
+        docs and tests, one line per module (read-only)."""
+        return _modelinfo(format, readiness.coverage(root), readiness.render_coverage_text)
+
+    @tool
+    def stats(format: str = "text") -> str:
+        """Per module: LOC (product vs tests, docs-as-code excluded), test
+        files/classes/methods (read-only). Static, no Odoo runtime."""
+        return _modelinfo(format, readiness.stats(root), readiness.render_stats_text)
+
+    @tool
+    def history(days: int = 30, format: str = "text") -> str:
+        """Journal summary for the last N days: works per day, tempo, recent
+        works (read-only). Gate durations are not in the journal — that lives
+        in the project's reports."""
+        return _modelinfo(format, readiness.history(root, days), readiness.render_history_text)
 
     # Project-specific read-only tools declared in pydacc.toml (`[[mcp-tools]]`).
     _register_config_tools(server, root, load_mcp_tools(root))

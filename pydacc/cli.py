@@ -47,6 +47,16 @@ from .odoo.digest import (
     resolve_source,
 )
 from .query import PARTS, QueryError, render_text as query_text, render_xml as query_xml, run_query
+from .readiness import (
+    coverage as readiness_coverage,
+    history as readiness_history,
+    render_coverage_text,
+    render_history_text,
+    render_stale_impl_text,
+    render_stats_text,
+    stale_impl as readiness_stale_impl,
+    stats as readiness_stats,
+)
 from .snapshot import run_check
 
 DEFAULT_JOURNAL = "journal"
@@ -421,6 +431,22 @@ def _cmd_tests(module: str, fmt: str) -> int:
     return _print_modelinfo(modelinfo_module_tests(_root(), module), render_tests_text, fmt)
 
 
+def _cmd_req_diff(fmt: str) -> int:
+    return _print_modelinfo(readiness_stale_impl(_root()), render_stale_impl_text, fmt)
+
+
+def _cmd_coverage(fmt: str) -> int:
+    return _print_modelinfo(readiness_coverage(_root()), render_coverage_text, fmt)
+
+
+def _cmd_stats(fmt: str) -> int:
+    return _print_modelinfo(readiness_stats(_root()), render_stats_text, fmt)
+
+
+def _cmd_history(days: int, fmt: str) -> int:
+    return _print_modelinfo(readiness_history(_root(), days), render_history_text, fmt)
+
+
 def _cmd_measure(paths: list[str], fmt: str) -> int:
     """Session-log analyzer: what agent tool results spent context on."""
     files: list[Path] = []
@@ -486,6 +512,17 @@ def main(argv: list[str] | None = None) -> int:
     tests_p = sub.add_parser("tests", help="test files, classes and methods of a module")
     tests_p.add_argument("module", help="module name")
     tests_p.add_argument("--format", choices=("text", "json"), default="text")
+    rd_p = sub.add_parser(
+        "req_diff", help="docs/code drift: PLANNED requirements whose models already exist"
+    )
+    rd_p.add_argument("--format", choices=("text", "json"), default="text")
+    cv_p = sub.add_parser("coverage", help="module → artifact matrix (contract/rfc/plan/story/user/tests)")
+    cv_p.add_argument("--format", choices=("text", "json"), default="text")
+    st_p = sub.add_parser("stats", help="LOC (product vs tests) and test counts per module")
+    st_p.add_argument("--format", choices=("text", "json"), default="text")
+    hs_p = sub.add_parser("history", help="journal summary: works per day, tempo, recent works")
+    hs_p.add_argument("--days", type=int, default=30)
+    hs_p.add_argument("--format", choices=("text", "json"), default="text")
     sub.add_parser(
         "mcp", help="MCP server over stdio: read-only channel tools (needs the pydacc[mcp] extra)"
     )
@@ -572,6 +609,14 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_xmlid(args.name, args.format)
     if args.command == "tests":
         return _cmd_tests(args.module, args.format)
+    if args.command == "req_diff":
+        return _cmd_req_diff(args.format)
+    if args.command == "coverage":
+        return _cmd_coverage(args.format)
+    if args.command == "stats":
+        return _cmd_stats(args.format)
+    if args.command == "history":
+        return _cmd_history(args.days, args.format)
     if args.command == "mcp":
         from .mcp_server import main as mcp_main
 

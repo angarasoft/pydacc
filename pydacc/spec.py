@@ -13,6 +13,10 @@ User stories live in ``stories/NNNN.py`` (:class:`Story`): «как <роль> �
 story in a dependent module may extend a story of its dependency (superposition):
 add scenarios, replace them, insert steps; the registry composes the user guide
 of a solution from the stories of the modules it installs.
+
+Roles (:class:`Role`, ``security/roles.py``) are the registry of who is who: a
+profile or a duty with the groups that give it its rights; see
+:mod:`pydacc.roles`.
 """
 
 from __future__ import annotations
@@ -433,3 +437,127 @@ def story(
         dev_notes=dev_notes,
         intro=intro,
     )
+
+
+# --------------------------------------------------------------------------
+# Roles (``security/roles.py``)
+#
+# A role is a product-level job (profile) or an add-on duty: the registry of who
+# can do what. A module declares ``ROLES`` and ``TECHNICAL`` in
+# ``addons/<layer>/<module>/security/roles.py`` (Odoo never imports it); a module
+# that depends on the declaring one supplements a role with ``extends=True``.
+
+ROLE_KINDS: tuple[str, ...] = ("profile", "duty")
+ROLE_COMPANIES: tuple[str, ...] = ("one", "many")
+DEFAULT_ROLE_KIND = "profile"
+DEFAULT_ROLE_COMPANIES = "one"
+
+
+@dataclass(frozen=True)
+class Zone:
+    """Zone of responsibility a role holds (a post, not an access right).
+
+    ``code`` is the code of a record of the project's zone model (configured in
+    ``pydacc.toml``); ``level`` says what the zone covers («department»,
+    «company»…). A zone grants no access by itself.
+    """
+
+    code: str
+    level: str
+
+
+def zone(code: str, *, level: str) -> Zone:
+    if not isinstance(code, str) or not isinstance(level, str):
+        raise TypeError("zone(code, level=…): both must be str")
+    return Zone(code=code, level=level)
+
+
+@dataclass(frozen=True)
+class Role:
+    """A role of the registry.
+
+    Base declaration (``extends=False``): key, ``title`` and ``who`` (a person
+    of this role, in plain words), ``groups`` (full ``module.group_id`` of the
+    declaring module or its dependencies), ``includes`` (keys of roles whose
+    rights are included), ``zones``, ``companies`` («one» — works in one
+    company; «many» — across several) and ``kind``: «profile» (a post; scenarios
+    and clickbot run under it) or «duty» (an add-on to a profile).
+
+    Supplement (``extends=True``, in a module that depends on the base one):
+    adds ``groups`` / ``includes`` / ``zones``; title, who, kind and companies
+    come from the base declaration.
+    """
+
+    key: str
+    title: str = ""
+    who: str = ""
+    groups: tuple[str, ...] = ()
+    includes: tuple[str, ...] = ()
+    zones: tuple[Zone, ...] = ()
+    companies: str = ""       # a base role gets «one» unless stated
+    kind: str = ""            # a base role gets «profile» unless stated
+    extends: bool = False
+    module: str = ""          # filled by the loader from the file path
+
+
+def _str_tuple(name: str, value) -> tuple[str, ...]:
+    if isinstance(value, str):
+        raise TypeError(f"{name} must be a tuple of strings, e.g. ('x',), not a bare string")
+    items = tuple(value)
+    for item in items:
+        if not isinstance(item, str):
+            raise TypeError(f"{name} must contain strings, got {type(item).__name__}")
+    return items
+
+
+def role(
+    key: str,
+    *,
+    title: str = "",
+    who: str = "",
+    groups: tuple[str, ...] | list[str] = (),
+    includes: tuple[str, ...] | list[str] = (),
+    zones: tuple[Zone, ...] | list[Zone] = (),
+    companies: str | None = None,
+    kind: str | None = None,
+    extends: bool = False,
+) -> Role:
+    """A role (``ROLES`` in ``security/roles.py``); ``extends=True`` supplements one."""
+    if not isinstance(key, str):
+        raise TypeError("role key must be str")
+    if not isinstance(extends, bool):
+        raise TypeError("extends must be a bool")
+    zones = tuple(zones)
+    for z in zones:
+        if not isinstance(z, Zone):
+            raise TypeError("zones must contain zone(code, level=…)")
+    if kind is not None and kind not in ROLE_KINDS:
+        raise ValueError(f"unknown kind {kind!r}; use one of {list(ROLE_KINDS)}")
+    if companies is not None and companies not in ROLE_COMPANIES:
+        raise ValueError(f"unknown companies {companies!r}; use one of {list(ROLE_COMPANIES)}")
+    if not extends:
+        kind = kind or DEFAULT_ROLE_KIND
+        companies = companies or DEFAULT_ROLE_COMPANIES
+    return Role(
+        key=key, title=title, who=who,
+        groups=_str_tuple("groups", groups), includes=_str_tuple("includes", includes),
+        zones=zones, companies=companies or "", kind=kind or "", extends=extends,
+    )
+
+
+@dataclass(frozen=True)
+class Technical:
+    """A group no one is granted directly: it is only implied or used by code.
+
+    ``reason`` says why it belongs to no role («входит через sm_employee»).
+    """
+
+    group: str
+    reason: str
+    module: str = ""          # filled by the loader from the file path
+
+
+def technical(group: str, reason: str) -> Technical:
+    if not isinstance(group, str) or not isinstance(reason, str):
+        raise TypeError("technical(group, reason): both must be str")
+    return Technical(group=group, reason=reason)

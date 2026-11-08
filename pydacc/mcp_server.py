@@ -27,6 +27,7 @@ from .odoo.digest import (
 from .query import QueryError, render_text as query_text, render_xml as query_xml, run_query
 from .evidence import EvidenceContext
 from . import readiness
+from .roles import RoleCache, render_role_text, role_access as roles_role_access
 from .snapshot import CheckSnapshot, DocsSnapshot
 
 MISSING = "pydacc mcp: the MCP SDK is not installed — pip install 'pydacc[mcp]'"
@@ -96,12 +97,42 @@ def _register_config_tools(server, root: Path, tools: list[dict]) -> None:
         )
 
 
+def role_access_answer(cache: RoleCache, role: str, model: str, fmt: str) -> str:
+    """The text of the ``role_access`` tool (a function of its own: testable
+    without the MCP SDK)."""
+    if fmt not in FORMATS:
+        return f"error: format must be one of {', '.join(FORMATS)}"
+    rm = cache.get()
+    if rm is None:
+        return "error: no roles declared (addons/<layer>/<module>/security/roles.py)"
+    problems = rm.problems
+    if problems:
+        return _cap(
+            f"error: the roles or access data have {len(problems)} problem(s), the answer would be wrong "
+            "— run docs_check:\n" + "\n".join(problems[:5])
+        )
+    try:
+        payload = roles_role_access(rm, role or None, model or None)
+    except ValueError as exc:
+        return f"error: {exc}"
+    if not payload:
+        return f"error: no role has access to {model}"
+    if fmt == "json":
+        import json
+
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+    if fmt == "xml":
+        return query_xml(payload, "role")
+    return _cap(render_role_text(payload))
+
+
 def build_server(root: Path):
     """A read-only MCP server over the channel tools of this project tree."""
     server = _require_sdk()("pydacc")
     snapshot = DocsSnapshot(root)  # one registry per process, rebuilt on hash change
     check_snapshot = CheckSnapshot(root)  # cached docs-check result
     evidence_ctx = EvidenceContext(root)  # cached model/xmlid/test registries
+    role_cache = RoleCache(root)  # roles + computed access, rebuilt on a file change
 
     # structured_output=False: a plain-string return otherwise lands in BOTH
     # structuredContent ({"result": "…"}) and content — every answer read
@@ -139,12 +170,16 @@ def build_server(root: Path):
         priority: str | None = None,
         implementation: str | None = None,
         format: str = "text",
+        model: str | None = None,
     ) -> str:
         """Point query over the docs registry — the answer, not the document
         (read-only). A decision card (`part=card`, the default) carries the
         computed status including supersedes; `part` is one of:
         card, status, summary, invariants, open-questions, requirements,
-        sections (rfc/plan/user) or scenarios, steps, implements (stories).
+        sections (rfc/plan/user) or scenarios, steps, implements (stories) or,
+        with `kind=role`, card, groups, matrix, menus (who the role is, its
+        groups with what they imply, models with operations and domains, visible
+        menus); `model=M` answers who can do what on a model.
         `req=IDENT` returns one requirement in full (what/why/affects/used_in),
         searched across modules. With `part=requirements`, `priority` (P0–P2)
         and `implementation` (planned/in_progress/implemented/obsolete) filter
@@ -158,7 +193,7 @@ def build_server(root: Path):
             payload = run_query(
                 root, module=module, kind=kind, ident=ident, part=part,
                 req=req, priority=priority, implementation=implementation,
-                snapshot=snapshot, evidence=evidence_ctx,
+                snapshot=snapshot, evidence=evidence_ctx, model=model, role_cache=role_cache,
             )
         except QueryError as exc:
             return f"error: {exc}"
@@ -169,6 +204,16 @@ def build_server(root: Path):
         if format == "xml":
             return query_xml(payload, "req" if req is not None else part)
         return _cap(query_text(payload, req if req is not None else part))
+
+    @tool
+    def role_access(role: str = "", model: str = "", format: str = "text") -> str:
+        """What a role can do, or who can do what on a model — computed from the
+        groups, access rows and menus of the project (read-only). `role=KEY`: the
+        role's card, groups with what they imply, models with operations and
+        domains, visible menus. `model=M`: every role with access to M (operations
+        and domains) plus the restrictions that bind everyone. Both: the role's
+        access to that model. `format`: text (default), json, xml."""
+        return role_access_answer(role_cache, role, model, format)
 
     @tool
     def digest(path: str, format: str = "text") -> str:

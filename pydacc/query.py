@@ -8,12 +8,15 @@ without them the query runs across every module: find a requirement ident
 anywhere, or every P0 requirement not yet implemented.
 
 Stories answer from their own file; the composed guide of a solution stays
-``docs render --solution`` (composition depends on what is installed).
+``docs render --solution`` (composition depends on what is installed). Roles
+(``--kind role``, parts card/groups/matrix/menus, ``--model M``) answer from
+the roles registry and the access data computed from the project's files.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 from xml.sax.saxutils import escape
 
 from .docs import Located, effective_status, loaded_docs, loaded_stories
@@ -21,9 +24,13 @@ from .evidence import EvidenceContext
 from .snapshot import DocsSnapshot
 from .spec import PRIORITIES, Doc, Implementation, Ref, Story
 
+if TYPE_CHECKING:
+    from .roles import RoleCache
+
 DOC_PARTS = ("card", "status", "summary", "invariants", "open-questions", "requirements", "sections")
 STORY_PARTS = ("card", "scenarios", "steps", "implements")
-PARTS = DOC_PARTS + STORY_PARTS
+ROLE_PARTS = ("card", "groups", "matrix", "menus")
+PARTS = DOC_PARTS + STORY_PARTS + ("groups", "matrix", "menus")
 
 Key = tuple[str, str, str]
 
@@ -214,6 +221,8 @@ def run_query(
     implementation: str | None = None,
     snapshot: DocsSnapshot | None = None,
     evidence: "EvidenceContext | None" = None,
+    model: str | None = None,
+    role_cache: "RoleCache | None" = None,
 ) -> list[dict]:
     """Payload for ``docs query``; raises :class:`QueryError` on a bad query."""
     if part not in PARTS:
@@ -225,6 +234,20 @@ def run_query(
             f"unknown implementation {implementation!r}; "
             f"use one of {', '.join(i.value for i in Implementation)}"
         )
+
+    if req is None:
+        if model is not None and kind is None:
+            kind = "role"
+        if part in ("groups", "matrix", "menus") and kind is None:
+            kind = "role"
+        if kind == "role":
+            if part not in ROLE_PARTS:
+                raise QueryError(f"part {part!r} is not for roles; use one of {', '.join(ROLE_PARTS)}")
+            return _role_query(root, module, ident, part, model, role_cache)
+        if model is not None:
+            raise QueryError("--model asks who can do what on a model: use it with --kind role")
+        if part in ("groups", "matrix", "menus"):
+            raise QueryError(f"part {part!r} is for roles (--kind role)")
 
     if snapshot is not None:
         docs, sb, stories, _ = snapshot.registry()
@@ -280,7 +303,41 @@ def run_query(
     return out
 
 
+# --- roles ------------------------------------------------------------------
+
+
+def _role_query(
+    root: Path, module: str | None, ident: str | None, part: str, model: str | None,
+    cache: "RoleCache | None",
+) -> list[dict]:
+    from .roles import load_role_model, model_payload, role_payload, select_roles
+
+    rm = cache.get() if cache is not None else load_role_model(root)
+    if rm is None:
+        raise QueryError("no roles declared (addons/<layer>/<module>/security/roles.py)")
+    keys = select_roles(rm, module, ident)
+    if not keys:
+        raise QueryError("no roles match the query; roles: " + ", ".join(sorted(rm.rs.roles)))
+    if model is not None or part != "card":
+        problems = rm.problems
+        if problems:
+            raise QueryError(
+                f"the roles or access data have {len(problems)} problem(s), the answer would be wrong — "
+                "run `pydacc docs check`; first: " + problems[0]
+            )
+    if model is not None:
+        payload = model_payload(rm, model, keys)
+        if not payload:
+            raise QueryError(f"no role has access to {model}")
+        return payload
+    return [role_payload(rm, k, part) for k in keys]
+
+
 # --- text rendering ---------------------------------------------------------
+
+
+def _is_role(payload: list[dict]) -> bool:
+    return bool(payload) and payload[0].get("type") in ("role", "restrictions")
 
 
 def _cards_text(payload: list[dict]) -> str:
@@ -315,6 +372,10 @@ def _cards_text(payload: list[dict]) -> str:
 
 
 def render_text(payload: list[dict], part: str) -> str:
+    if _is_role(payload):
+        from .roles import render_role_text
+
+        return render_role_text(payload)
     if part == "card":
         return _cards_text(payload)
     lines: list[str] = []
@@ -385,6 +446,8 @@ def render_text(payload: list[dict], part: str) -> str:
 
 
 def _xml_item_name(block: dict, part: str) -> str:
+    if block.get("type") in ("role", "restrictions"):
+        return block["type"]
     if "doc" in block:
         return "requirement"      # --req match
     if "role" in block:

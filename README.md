@@ -40,11 +40,16 @@ Rust one at the proof level.
   `evidence=(model(...), xmlid(...))` and `tests=(...)`; `docs check` then
   computes the effective implementation from them and flags disagreement with
   the hand-written axis, and `--implementation` filters on the effective one.
+- `pydacc docs access --write|--diff|--show ROLE|--model MODEL` and
+  `docs query --kind role [--ident K] [--part card|groups|matrix|menus]
+  [--model M]` — the roles registry (see «Roles and access» below): what each
+  role can do, computed from the groups, `ir.access.csv` and menus of the
+  project, kept as per-role snapshots checked by `docs check`.
 - `pydacc mcp` — MCP server over stdio (optional extra `pip install
   'pydacc[mcp]'`, official SDK): the read-only channel tools as MCP tools with
   schemas from the signatures — map, where, refs, docs_query, docs_check,
   digest, journal_show, model_fields, xmlid, tests, req_diff, coverage, stats,
-  history. The base install stays
+  history, role_access. The base install stays
   dependency-free; mutating commands stay in the CLI. Text answers are capped
   at a channel budget with an explicit truncation marker (json/xml are the
   full-output formats); `refs` walks the project's own tree, pruning vendored
@@ -227,6 +232,80 @@ Composition a consumer must apply (mirrors `pydacc` `compose`):
    - `notes`: append.
 3. `key`, `section`, `order`, `title`, `intro`, `role`, `goal`, `benefit` come
    from the base story.
+
+## Roles and access (`security/roles.py`)
+
+A role is a kind of document next to rfc/plan/story: a job (`profile`) or an
+add-on duty (`duty`) with the groups that give it its rights. A module declares
+its roles in `addons/<layer>/<module>/security/roles.py` (Odoo never imports
+it); a module that depends on the declaring one supplements a role with
+`extends=True`, the same superposition as stories.
+
+```python
+from pydacc.spec import role, technical, zone
+
+ROLES = (
+    role("hr_head", title="Руководитель кадровой службы", who="Отвечает за кадры предприятия",
+         groups=("hrm_core.group_hr_manager",), includes=("hr_senior",),
+         zones=(zone("hr_head", level="company"),), companies="many", kind="profile"),
+)
+TECHNICAL = (technical("bpm_core.group_bpm_user", "входит через sm_employee"),)
+
+# in sm_core (depends on hrm_core):
+ROLES = (role("hr_head", extends=True, groups=("sm_core.group_sm_hr_manager",)),)
+```
+
+- `groups` are full `module.group_id` of the declaring module, its dependencies
+  or `base`; `includes` are keys of roles of the same reach whose rights come
+  with the role; `zones` are posts (a record of the project's zone model), not
+  rights; `companies` is `one` or `many`; `kind` is `profile` (default) or
+  `duty`. A supplement sets none of title/who/kind/companies.
+- `TECHNICAL` lists groups no role grants directly (implied only, used by
+  code, demo) with the reason.
+
+**Access builder** (`pydacc.odoo.access`, no Odoo): reads what a module's
+manifest loads — `res.groups` records (`implied_ids` / `implied_by_ids` as
+`(4, ref)`, `(6, 0, [...])`, `Command.link`…), `security/ir.access.csv` (a row
+with a group is a permission and ORs with the others, a row without one is a
+restriction that ANDs; domains as text) and menus (`groups`, parents, action,
+the read access to the action's model) — plus the groups of `base`. A form it
+does not know is a problem, never ignored.
+
+**Snapshots**: `docs access --write` writes `<snapshots>/<role>.txt` (groups
+with what they imply, models with operations and domains, visible menus) and
+`_restrictions.txt` (rules that bind everyone, once). `docs check` fails when a
+file differs from the computed access, printing the diff — changes that grow
+access first, marked `WIDEN`. `docs access --diff` shows the same without failing
+the build (exit 1 on a difference); `--show ROLE` prints a computed snapshot;
+`--model M` lists who can do what on a model.
+
+**`docs check`** — errors: a project group in no role and not `TECHNICAL`; a
+role naming an unknown group or zone; duplicate key, includes cycle, includes of
+an unknown role or of a module it does not depend on, a supplement without its
+base or from a module that does not depend on it; snapshot missing / orphan /
+different; any unsupported form in the access data. Warnings: a group with no
+access rows and no use in code, views or data; a project model (not abstract or
+transient) with no access rows; a group both `TECHNICAL` and in a role.
+
+**Queries**: `docs query --kind role` answers the card, the groups with what
+they imply (`--part groups`), models with operations and domains (`--part
+matrix`) and visible menus (`--part menus`); `--model M` answers who can do
+what on a model. MCP: `role_access(role, model)` and `docs_query` with the same
+parts.
+
+Configuration — `[roles]` in `pydacc.toml`:
+
+```toml
+[roles]
+snapshots = "addons/solution/app/tests/access"   # without it snapshots are not checked
+zone_model = "hrm.responsibility.role"           # without it zone codes are not checked
+zone_field = "code"
+skip_layers = ["test"]                           # layers that are not the product
+story_role = "off"                               # off | warn | error: a story's `role` must be a role key
+
+[roles.external_groups]                          # groups of modules outside addons/ (base is built in)
+"mail.group_mail_user" = ["base.group_user"]
+```
 
 ## Not done yet (next slices)
 

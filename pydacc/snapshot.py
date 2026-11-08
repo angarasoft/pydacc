@@ -16,7 +16,46 @@ from .docs import _load_all, _superseded_by, discover
 
 # Text files the docs checks read by CONTENT; everything else (screenshots)
 # affects them only by presence/size.
-_TEXT_SUFFIXES = {".py", ".xml", ".md", ".json", ".toml"}
+_TEXT_SUFFIXES = {".py", ".xml", ".md", ".json", ".toml", ".csv", ".txt"}
+
+
+def tree_fingerprint(root: Path) -> str:
+    """Hash of everything the checks and the role queries read: every file under
+    ``addons/`` (text by content, the rest by size), the configuration and the
+    access snapshots wherever the project keeps them."""
+    h = hashlib.sha1()
+    paths: list[Path] = []
+    addons = root / "addons"
+    if addons.is_dir():
+        paths += sorted(p for p in addons.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+    config = root / "pydacc.toml"
+    if config.is_file():
+        paths.append(config)
+        from .config import load_roles_config
+
+        try:
+            snaps = load_roles_config(root).snapshots
+        except ValueError:
+            snaps = None
+        if snaps and (root / snaps).is_dir() and not (root / snaps).resolve().is_relative_to(addons.resolve()):
+            paths += sorted(p for p in (root / snaps).glob("*.txt"))
+    for path in paths:
+        h.update(path.relative_to(root).as_posix().encode("utf-8"))
+        h.update(b"\0")
+        if path.suffix in _TEXT_SUFFIXES:
+            try:
+                data = path.read_bytes()
+            except OSError:
+                data = b""
+            h.update(data)
+        else:
+            try:
+                size = path.stat().st_size
+            except OSError:
+                size = 0
+            h.update(str(size).encode("ascii"))
+        h.update(b"\0")
+    return h.hexdigest()
 
 
 def run_check(root: Path) -> tuple[list[str], list[str]]:
@@ -28,11 +67,13 @@ def run_check(root: Path) -> tuple[list[str], list[str]]:
     from .docs import freshness, validate, warnings
     from .evidence import evidence_check
     from .help import help_freshness
+    from .roles import roles_check
 
     problems = validate(root) + freshness(root) + help_freshness(root)
     soft = warnings(root)
     ev_hard, ev_soft = evidence_check(root)
-    return problems + ev_hard, soft + ev_soft
+    role_hard, role_soft = roles_check(root)
+    return problems + ev_hard + role_hard, soft + ev_soft + role_soft
 
 
 class DocsSnapshot:
@@ -85,28 +126,7 @@ class CheckSnapshot:
         self._result: tuple[list[str], list[str]] | None = None
 
     def _fingerprint(self) -> str:
-        h = hashlib.sha1()
-        addons = self._root / "addons"
-        if addons.is_dir():
-            for path in sorted(addons.rglob("*")):
-                if not path.is_file() or "__pycache__" in path.parts:
-                    continue
-                h.update(path.relative_to(self._root).as_posix().encode("utf-8"))
-                h.update(b"\0")
-                if path.suffix in _TEXT_SUFFIXES:
-                    try:
-                        data = path.read_bytes()
-                    except OSError:
-                        data = b""
-                    h.update(data)
-                else:
-                    try:
-                        size = path.stat().st_size
-                    except OSError:
-                        size = 0
-                    h.update(str(size).encode("ascii"))
-                h.update(b"\0")
-        return h.hexdigest()
+        return tree_fingerprint(self._root)
 
     def check(self) -> tuple[list[str], list[str]]:
         key = self._fingerprint()

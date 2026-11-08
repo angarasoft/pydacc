@@ -11,7 +11,7 @@ import subprocess
 
 from . import __version__
 from .access import emit_docs, map_, refs_, where_
-from .config import load_checks, load_snapshot_links
+from .config import load_checks, load_roles_config, load_snapshot_links
 from .deadfields import report as deadfields_report
 from .docs import (
     discover,
@@ -46,6 +46,8 @@ from .odoo.digest import (
     render_xml as digest_xml,
     resolve_source,
 )
+from .roles import discover_roles
+from .roles_snapshot import run_access
 from .query import PARTS, QueryError, render_text as query_text, render_xml as query_xml, run_query
 from .readiness import (
     coverage as readiness_coverage,
@@ -202,6 +204,12 @@ def _cmd_deadfields() -> int:
 def _cmd_docs_list() -> int:
     for loc in discover(_root()):
         print(f"{loc.rel}\t{loc.kind}\t{loc.layer}\t{loc.module}")
+    try:
+        skip = load_roles_config(_root()).skip_layers
+    except ValueError:
+        skip = ()
+    for f in discover_roles(_root(), skip):
+        print(f"{f.rel}\troles\t{f.layer}\t{f.module}")
     return 0
 
 
@@ -339,12 +347,13 @@ def _cmd_render_arch(out: str, stale: bool) -> int:
 def _cmd_docs_query(
     module: str | None, kind: str | None, ident: str | None, part: str,
     req: str | None, priority: str | None, implementation: str | None, fmt: str,
+    model: str | None = None,
 ) -> int:
     """Point query over the docs registry: the answer, not the document."""
     try:
         payload = run_query(
             _root(), module=module, kind=kind, ident=ident, part=part,
-            req=req, priority=priority, implementation=implementation,
+            req=req, priority=priority, implementation=implementation, model=model,
         )
     except QueryError as exc:
         print(f"docs query: {exc}", file=sys.stderr)
@@ -356,6 +365,35 @@ def _cmd_docs_query(
     else:
         print(query_text(payload, req if req is not None else part))
     return 0
+
+
+def _cmd_docs_render_roles(module: str | None, ident: str | None, fmt: str) -> int:
+    """«Кто что может»: the roles registry as md (for people) or json."""
+    from .roles import load_role_model, render_roles_md, role_access, select_roles
+
+    rm = load_role_model(_root())
+    if rm is None:
+        print("docs render: no roles declared (addons/<layer>/<module>/security/roles.py)", file=sys.stderr)
+        return 2
+    if rm.problems:
+        for p in rm.problems:
+            print(p, file=sys.stderr)
+        print(f"docs render: {len(rm.problems)} problem(s) in the roles or access data — fix them first", file=sys.stderr)
+        return 2
+    keys = select_roles(rm, module, ident)
+    if not keys:
+        print("docs render: no roles match; roles: " + ", ".join(sorted(rm.rs.roles)), file=sys.stderr)
+        return 2
+    if fmt == "json":
+        print(json.dumps([b for k in keys for b in role_access(rm, k, None)], ensure_ascii=False, indent=2))
+    else:
+        print(render_roles_md(rm, keys), end="")
+    return 0
+
+
+def _cmd_docs_access(write: bool, diff: bool, show: str | None, model: str | None) -> int:
+    """Per-role access snapshots: write, diff against the files, or look at one role/model."""
+    return run_access(_root(), write=write, diff=diff, show=show, model_name=model)
 
 
 def _cmd_docs_help(check: bool, module: str | None) -> int:
@@ -547,8 +585,9 @@ def main(argv: list[str] | None = None) -> int:
         "--solution", help="user guide of this solution: stories of its depends closure, superposed"
     )
     render_p.add_argument("--format", choices=("md", "json"), default="md")
-    render_p.add_argument("--kind", choices=("rfc", "plan", "user", "story"), default=None,
-                          help="with --module: render only this kind of document")
+    render_p.add_argument("--kind", choices=("rfc", "plan", "user", "story", "role"), default=None,
+                          help="with --module: render only this kind of document; `role` renders "
+                               "«Кто что может» (the roles registry; --module = declaring module, --ident = role key)")
     render_p.add_argument("--ident", default=None,
                           help="with --module: render only this document (rfc/plan/story number, or '' for the contract)")
     render_p.add_argument(
@@ -561,15 +600,29 @@ def main(argv: list[str] | None = None) -> int:
                           help="output directory for --all (e.g. docs/arch_rend)")
     render_p.add_argument("--stale", action="store_true",
                           help="with --all --out: report stale files instead of rendering")
+    access_p = docs_sub.add_parser(
+        "access",
+        help="per-role access snapshots (security/roles.py + ir.access.csv + groups + menus)",
+    )
+    access_mode = access_p.add_mutually_exclusive_group(required=True)
+    access_mode.add_argument("--write", action="store_true",
+                             help="write the snapshots of every role (and drop orphans)")
+    access_mode.add_argument("--diff", action="store_true",
+                             help="compare the files with the computed access; WIDEN marks access that grows; exit 1 on a difference")
+    access_mode.add_argument("--show", metavar="ROLE", help="the computed snapshot of one role")
+    access_mode.add_argument("--model", metavar="MODEL", help="who can do what on this model")
     query_p = docs_sub.add_parser(
         "query", help="point query over the registry: the answer, not the document"
     )
     query_p.add_argument("--module", help="only this module (omit: every module)")
-    query_p.add_argument("--kind", choices=("rfc", "plan", "user", "story"), default=None)
+    query_p.add_argument("--kind", choices=("rfc", "plan", "user", "story", "role"), default=None)
     query_p.add_argument("--ident", default=None,
                          help="only this document (rfc/plan/story number, or '' for the module contract)")
     query_p.add_argument("--part", choices=PARTS, default="card",
-                         help="card (default), status, requirements, scenarios, … of the selected docs")
+                         help="card (default), status, requirements, scenarios, … of the selected docs; "
+                              "for roles: card, groups, matrix, menus")
+    query_p.add_argument("--model", default=None,
+                         help="who can do what on this model (roles with access, ops, domains)")
     query_p.add_argument("--req", default=None,
                          help="one requirement by ident (full what/why/affects/used_in), across modules")
     query_p.add_argument("--priority", default=None, help="with --part requirements: only this priority")
@@ -653,14 +706,18 @@ def main(argv: list[str] | None = None) -> int:
             if args.audience is not None:
                 print("docs render: --audience needs --solution", file=sys.stderr)
                 return 2
+            if args.kind == "role":
+                return _cmd_docs_render_roles(args.module, args.ident, args.format)
             if (args.kind is not None or args.ident is not None) and args.module is None:
                 print("docs render: --kind/--ident need --module", file=sys.stderr)
                 return 2
             return _cmd_docs_render(args.module, args.kind, args.ident, args.format)
+        if args.docs_command == "access":
+            return _cmd_docs_access(args.write, args.diff, args.show, args.model)
         if args.docs_command == "query":
             return _cmd_docs_query(
                 args.module, args.kind, args.ident, args.part,
-                args.req, args.priority, args.implementation, args.format,
+                args.req, args.priority, args.implementation, args.format, args.model,
             )
     return 2
 

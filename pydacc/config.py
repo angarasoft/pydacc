@@ -5,6 +5,7 @@ from __future__ import annotations
 import keyword
 import re
 import tomllib
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .gate import Check
@@ -71,3 +72,66 @@ def load_mcp_tools(root: Path) -> list[dict]:
             }
         )
     return tools
+
+
+STORY_ROLE_MODES = ("off", "warn", "error")
+
+
+@dataclass(frozen=True)
+class RolesConfig:
+    """``[roles]`` of pydacc.toml: where the project keeps what pydacc cannot know.
+
+    ``snapshots`` — directory of the per-role access snapshots (relative to the
+    root); without it snapshots are not checked. ``zone_model`` / ``zone_field`` —
+    the model whose records are the zones a role may hold and the field with the
+    code (without it zone codes are not checked). ``skip_layers`` — layers of
+    ``addons/`` that are not part of the product (tests): neither read for access
+    data nor required to be in roles. ``external_groups`` — groups of modules
+    outside ``addons/`` a role may reference, with what each implies (the groups
+    of ``base`` are built in). ``story_role`` — whether a story's ``role`` must be
+    a role key: ``off`` (default, while stories carry free text), ``warn``, ``error``.
+    """
+
+    snapshots: str | None = None
+    zone_model: str | None = None
+    zone_field: str = "code"
+    skip_layers: tuple[str, ...] = ()
+    external_groups: dict[str, tuple[str, ...]] = field(default_factory=dict, hash=False)
+    story_role: str = "off"
+
+
+def load_roles_config(root: Path) -> RolesConfig:
+    """Read ``[roles]`` from pydacc.toml; defaults when absent. Raises ValueError
+    on a malformed value (``docs check`` reports it)."""
+    section = (_load(root) or {}).get("roles", {})
+    if not isinstance(section, dict):
+        raise ValueError("[roles] must be a table")
+
+    def text(name: str, default: str | None) -> str | None:
+        value = section.get(name, default)
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise ValueError(f"[roles] {name} must be a non-empty string")
+        return value
+
+    snapshots = text("snapshots", None)
+    if snapshots is not None and (Path(snapshots).is_absolute() or ".." in Path(snapshots).parts):
+        raise ValueError("[roles] snapshots must be a path inside the project")
+    layers = section.get("skip_layers", [])
+    if not isinstance(layers, list) or not all(isinstance(x, str) for x in layers):
+        raise ValueError("[roles] skip_layers must be a list of strings")
+    external = section.get("external_groups", {})
+    if not isinstance(external, dict) or not all(
+        isinstance(v, list) and all(isinstance(x, str) for x in v) for v in external.values()
+    ):
+        raise ValueError("[roles.external_groups] must map a group to a list of groups it implies")
+    mode = text("story_role", "off")
+    if mode not in STORY_ROLE_MODES:
+        raise ValueError(f"[roles] story_role must be one of {', '.join(STORY_ROLE_MODES)}")
+    return RolesConfig(
+        snapshots=snapshots,
+        zone_model=text("zone_model", None),
+        zone_field=text("zone_field", "code") or "code",
+        skip_layers=tuple(layers),
+        external_groups={k: tuple(v) for k, v in external.items()},
+        story_role=mode,
+    )

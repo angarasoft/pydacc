@@ -278,8 +278,9 @@ with what they imply, models with operations and domains, visible menus) and
 `_restrictions.txt` (rules that bind everyone, once). `docs check` fails when a
 file differs from the computed access, printing the diff — changes that grow
 access first, marked `WIDEN`. `docs access --diff` shows the same without failing
-the build (exit 1 on a difference); `--show ROLE` prints a computed snapshot;
-`--model M` lists who can do what on a model.
+the build (exit 1 on a difference), then — information only, not in the exit
+code — the **target** of the PLANNED decisions (see «Access contract»);
+`--show ROLE` prints a computed snapshot; `--model M` lists who can do what on a model.
 
 **`docs check`** — errors: a project group in no role and not `TECHNICAL`; a
 role naming an unknown group or zone; duplicate key, includes cycle, includes of
@@ -334,7 +335,12 @@ doc = rfc("hrm_absents", "Заявка на отпуск", "accepted", ..., acce
   `company`, `all` — required with `crud` letters and never defaulted; `when` is a
   condition in words. A grant with `when` or an action must name its `test`
   (`module.tests.file.Class.method`, resolved like the tests of a scenario). Actions
-  are not computed from the code: their only check is the test.
+  are not computed from the code: their only check is the test. A test that does
+  not exist (no module, file, class or method) is an error — except for a decision
+  that is `PLANNED`, or a DRAFT that is not `IN_PROGRESS` / `IMPLEMENTED`: there it is the
+  warning `test not written yet`, so the goal names the real test to be written. A
+  malformed id or a test file that does not parse is an error always, and so is a
+  grant with `when` or an action that names no test.
 - `sees(role, model, data, *, note)`: the classes of data the role sees on the model.
   The classes of fields are declared by modules in `security/data.py` (Odoo never
   imports it): `DATA = (data_class("hrm.employee", "pdn", fields=("birthday", "inn")),)`.
@@ -343,7 +349,14 @@ doc = rfc("hrm_absents", "Заявка на отпуск", "accepted", ..., acce
   the model does not have is an error (a field that may come from a parent outside
   the project — a mixin, a delegate — only a warning).
 - The *live* decisions (DRAFT or ACCEPTED, not superseded) add up to the contract of
-  a role; a role also has the contract of the roles it `includes`.
+  a role; a role also has the contract of the roles it `includes`. How far the
+  decision is (`implementation`) says what the code is held to:
+  - `IN_PROGRESS` / `IMPLEMENTED` (and unset or `OBSOLETE`, checked strictly as before) —
+    the «Доступ» is the **contract**: the comparison below, errors and warnings;
+  - `PLANNED` — the «Доступ» is the **goal**, the code is yet to change. It puts no
+    model under contract, and its differences from the code are not errors and not
+    warnings of `docs check` but the **target** (below). `implementation="planned"`
+    must be written: a decision that does not say is a contract.
 
 **What `docs check` compares** (when the project declares roles): the access the
 files compute for a role — groups with `implied`, `ir.access.csv`, with the
@@ -369,7 +382,20 @@ access to it must be covered).
   not within the granted ones, a class of data no `sees` gives a role that can read
   the model — is an error `WIDEN`. The code gives LESS — a grant whose operation or
   scope the code does not reach, a `sees` of a role that cannot read the model —
-  is the warning `not implemented`.
+  is the warning `not implemented`. Only the entries of the decisions that are not
+  `PLANNED` count: a model is under contract as soon as such an entry names it. When
+  a model is named by a contract decision and by a `PLANNED` one, the contract decides.
+- **Target** (the `PLANNED` decisions): the same comparison against the goal, as
+  information. For each `PLANNED` decision that has grants or sees: `not implemented: …`
+  — what the code does not give yet; and, for the models only `PLANNED` decisions
+  name: `code is wider than the goal: …` — what the code gives beyond the goal (an
+  operation, a scope, a class of data), `cannot compare with the goal: …` — a domain
+  the builder cannot read. `docs check` neither fails nor warns on the target. It is
+  shown by `docs access --diff` (a block after the snapshot diff, not in the exit
+  code) and `docs query --part access` (`target`: a list of lines, empty when the
+  code already gives the goal, `null` when it cannot be computed — no roles or broken
+  access data; `goal`: true for a live `PLANNED` decision with entries). When the
+  decision moves to `IN_PROGRESS` the same lines become errors and warnings.
 - Also errors: an unknown role (with a hint), a `when` or an action without a test,
   a test id that does not resolve, a class of data outside the vocabulary, an
   «Доступ» section in a project without roles. An unknown model is a warning (the
@@ -380,9 +406,10 @@ access to it must be covered).
   «Доступ» or `no_access(reason)`.
 
 Queries: `docs query [--module M --kind rfc --ident N] --part access` (without
-`--ident`, only the decisions that have a section), `docs query --kind role --ident K
---part contract [--model M]` (the grants and sees of the role and of the roles it
-includes, each with the decision it comes from); MCP: the same through `docs_query`.
+`--ident`, only the decisions that have a section; a `PLANNED` one with its target),
+`docs query --kind role --ident K --part contract [--model M]` (the grants and sees
+of the role and of the roles it includes, each with the decision it comes from and
+`goal` when that decision is `PLANNED`); MCP: the same through `docs_query`.
 `docs render` shows the section as «Доступ».
 
 ```toml

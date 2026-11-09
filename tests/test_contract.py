@@ -389,7 +389,9 @@ class CheckTest(unittest.TestCase):
             ("no_module.tests.test_mini.MiniCase.test_x", "no module 'no_module'"),
             ("mini_core.test_mini", "malformed test id"),
         ):
-            hard, _ = check(project(GOOD + f'grant("boss", "core.note", "action:approve", test="{test}"),'))
+            # an accepted decision (a draft or planned one only warns: test_contract_goal.py)
+            hard, _ = check(project(GOOD + f'grant("boss", "core.note", "action:approve", test="{test}"),',
+                                    status="accepted"))
             self.assertEqual(len(hard), 1, (test, hard))
             self.assertIn(f"test {test!r}: {why}", hard[0])
 

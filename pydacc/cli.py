@@ -611,7 +611,8 @@ def main(argv: list[str] | None = None) -> int:
     access_mode.add_argument("--write", action="store_true",
                              help="write the snapshots of every role (and drop orphans)")
     access_mode.add_argument("--diff", action="store_true",
-                             help="compare the files with the computed access; WIDEN marks access that grows; exit 1 on a difference")
+                             help="compare the files with the computed access; WIDEN marks access that grows; exit 1 on a difference; "
+                                  "then the target of the PLANNED decisions (information, not in the exit code)")
     access_mode.add_argument("--show", metavar="ROLE", help="the computed snapshot of one role")
     access_mode.add_argument("--model", metavar="MODEL", help="who can do what on this model")
     query_p = docs_sub.add_parser(
@@ -623,7 +624,7 @@ def main(argv: list[str] | None = None) -> int:
                          help="only this document (rfc/plan/story number, or '' for the module contract)")
     query_p.add_argument("--part", choices=PARTS, default="card",
                          help="card (default), status, requirements, scenarios, access (the «Доступ» of a "
-                              "decision), … of the selected docs; for roles: card, groups, matrix, menus, "
+                              "decision; a PLANNED one with its target), … of the selected docs; for roles: card, groups, matrix, menus, "
                               "contract (what the live decisions design for the role; --model M filters it)")
     query_p.add_argument("--model", default=None,
                          help="who can do what on this model (roles with access, ops, domains)")

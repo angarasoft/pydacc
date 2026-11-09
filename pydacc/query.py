@@ -302,6 +302,8 @@ def run_query(
         out = [b for b in out if has_access(b)]      # a query across documents lists those that say something
         if not out:
             raise QueryError("no docs with an «Доступ» section match the query")
+    if part == "access" and any(b.get("goal") for b in out):
+        _attach_target(root, out, docs, sb, role_cache)
     if part == "requirements" and (priority is not None or implementation is not None):
         for block in out:
             block["requirements"] = [
@@ -314,6 +316,19 @@ def run_query(
         if not out:
             raise QueryError("no requirements match the filter")
     return out
+
+
+def _attach_target(root: Path, out: list[dict], docs, sb, cache: "RoleCache | None") -> None:
+    """The decisions that are PLANNED carry their ``target``: what the code lacks of the «Доступ»
+    and what it gives beyond it — a list of lines, ``None`` when it cannot be computed."""
+    from .contract import target_lines
+    from .roles import load_role_model
+
+    model = cache.get() if cache is not None else load_role_model(root)
+    lines = target_lines(root, model, docs, sb)
+    for b in out:
+        if b.get("goal"):
+            b["target"] = None if lines is None else lines.get(b["key"], [])
 
 
 # --- roles ------------------------------------------------------------------

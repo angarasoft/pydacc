@@ -318,26 +318,33 @@ class _TestIndex:
                 }
         return self._classes[path]
 
-    def problem(self, test_id: str) -> str | None:
+    def diagnose(self, test_id: str) -> tuple[str, str] | None:
+        """``None`` when the id resolves, else ``(kind, message)``: ``"missing"`` — the module,
+        file, class or method is not there (a test not written yet), ``"broken"`` — the id
+        is malformed or the file does not parse."""
         parts = test_id.split(".")
         if not 3 <= len(parts) <= 5 or parts[1] != "tests" or not all(parts):
-            return f"malformed test id (expected {TEST_ID_HELP})"
+            return "broken", f"malformed test id (expected {TEST_ID_HELP})"
         if parts[0] not in self.mods:
-            return f"no module {parts[0]!r}"
+            return "missing", f"no module {parts[0]!r}"
         path = self.path(test_id)
         rel = path.relative_to(self.root).as_posix()
         if not path.is_file():
-            return f"no file {rel}"
+            return "missing", f"no file {rel}"
         if len(parts) == 3:
             return None
         classes = self._parse(path)
         if isinstance(classes, str):
-            return f"{rel}: {classes}"
+            return "broken", f"{rel}: {classes}"
         if parts[3] not in classes:
-            return f"no class {parts[3]!r} in {rel}"
+            return "missing", f"no class {parts[3]!r} in {rel}"
         if len(parts) == 5 and parts[4] not in classes[parts[3]]:
-            return f"no method '{parts[3]}.{parts[4]}' in {rel}"
+            return "missing", f"no method '{parts[3]}.{parts[4]}' in {rel}"
         return None
+
+    def problem(self, test_id: str) -> str | None:
+        found = self.diagnose(test_id)
+        return found[1] if found else None
 
 
 MENU_HELP = "<module>.<menu xml id>"

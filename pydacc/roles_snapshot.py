@@ -246,6 +246,22 @@ def _load(root: Path, err) -> RoleModel | None:
     return model
 
 
+def target_text(root: Path, model: RoleModel) -> str:
+    """The target of the PLANNED decisions — what will change in the access once they are done —
+    as an information block after the diff; empty when no PLANNED decision has an «Доступ» or
+    the code already gives it. It never changes the exit code."""
+    from .contract import contract_report
+
+    targets = [t for t in contract_report(root, model.cfg, model).target if t.lines]
+    if not targets:
+        return ""
+    lines = ["", "target (decisions PLANNED: what will change; information, not a check):"]
+    for t in targets:
+        lines.append(f"{t.rel}:")
+        lines += [f"  {line}" for line in t.lines]
+    return "\n".join(lines) + "\n"
+
+
 def run_access(root: Path, *, write: bool, diff: bool, show: str | None, model_name: str | None,
                out=None, err=None) -> int:
     """``pydacc docs access`` — exactly one of ``write`` / ``diff`` / ``show`` / ``model_name``."""
@@ -303,4 +319,5 @@ def run_access(root: Path, *, write: bool, diff: bool, show: str | None, model_n
         else:
             print(render_changes(name, diff_text(old, new, restrictions=name.startswith(RESTRICTIONS))), file=out)
     print(f"docs access --diff: {'no differences' if not differing else f'{differing} snapshot(s) differ'}", file=out)
+    print(target_text(root, model), end="", file=out)
     return 1 if differing else 0

@@ -213,15 +213,30 @@ class ContractAgainstGoalTest(unittest.TestCase):
         self.assertEqual([t.key for t in report(root).target], [("mini_core", "rfc", "0002")])
         self.assertEqual(target_of(project(LACKS, impl="planned", status="cancelled")), None)
 
-    def test_unknown_roles_and_models_are_still_said_by_check_not_by_the_target(self):
-        root = project(GOOD + 'grant("boss", "hr.new", "r", scope="all"),\ngrant("bos", "core.note", "r", scope="all"),',
-                       impl="planned")
+    def test_an_unknown_role_is_still_an_error_and_a_model_not_there_yet_is_target(self):
+        root = project(GOOD + 'grant("boss", "hr.new", "r", scope="all"),\ngrant("bos", "core.note", "r", scope="all"),'
+                              '\nsees("worker", "hr.new", ("general",)),', impl="planned")
         hard, soft = check(root)
         self.assertEqual(len(hard), 1, hard)
         self.assertIn("unknown role 'bos' (did you mean boss?)", hard[0])
-        self.assertEqual(len(soft), 1, soft)
-        self.assertIn("model 'hr.new' is not in the project's code or access rows (not implemented yet?)", soft[0])
-        self.assertEqual(target_of(root), [])
+        self.assertEqual(soft, [])
+        self.assertEqual(target_of(root), ["model 'hr.new' is not in the project's code or access rows yet"])   # once
+
+    def test_a_model_not_there_yet_is_a_warning_for_a_decision_that_is_not_planned_and_an_error_when_implemented(self):
+        access = GOOD + 'grant("boss", "hr.new", "r", scope="all"),'
+        for impl in ("in_progress", ""):
+            hard, soft = check(project(access, impl=impl))
+            self.assertEqual(hard, [], impl)
+            self.assertEqual(len(soft), 1, (impl, soft))
+            self.assertIn("model 'hr.new' is not in the project's code or access rows (not implemented yet?)", soft[0])
+            self.assertIsNone(target_of(project(access, impl=impl)))
+        hard, _ = check(project(access, impl="implemented"))
+        self.assertTrue(any("although the document is IMPLEMENTED" in h for h in hard), hard)
+
+    def test_the_target_of_a_missing_model_comes_before_the_rest(self):
+        root = project(LACKS + 'grant("boss", "hr.new", "r", scope="all"),', impl="planned")
+        self.assertEqual(target_of(root), ["model 'hr.new' is not in the project's code or access rows yet",
+                                           NOT_IMPLEMENTED_D])
 
     def test_a_domain_the_builder_cannot_read_is_target_not_an_error_for_a_planned_decision(self):
         root = mini_project()

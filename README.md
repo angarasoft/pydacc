@@ -390,7 +390,7 @@ access to it must be covered).
   — what the code does not give yet; and, for the models only `PLANNED` decisions
   name: `code is wider than the goal: …` — what the code gives beyond the goal (an
   operation, a scope, a class of data), `cannot compare with the goal: …` — a domain
-  the builder cannot read. `docs check` neither fails nor warns on the target. It is
+  the builder cannot read; `model … is not in the project's code or access rows yet`. `docs check` neither fails nor warns on the target. It is
   shown by `docs access --diff` (a block after the snapshot diff, not in the exit
   code) and `docs query --part access` (`target`: a list of lines, empty when the
   code already gives the goal, `null` when it cannot be computed — no roles or broken
@@ -400,7 +400,7 @@ access to it must be covered).
   a test id that does not resolve, a class of data outside the vocabulary, an
   «Доступ» section in a project without roles. An unknown model is a warning (the
   contract may come before the code) and an error for a decision that is
-  `IMPLEMENTED`.
+  `IMPLEMENTED`; for a `PLANNED` one it is a line of the target, not a warning.
 - `[roles] require_access = "off" | "warn" | "error"`: whether a decision that is
   not `IMPLEMENTED`/`OBSOLETE` (rfc/plan, not the module contract) must have an
   «Доступ» or `no_access(reason)`.

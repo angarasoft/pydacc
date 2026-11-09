@@ -28,9 +28,10 @@ must honour depends on how far the decision is:
 - ``implementation`` PLANNED — the document is the *goal*, the code is yet to change.
   Its entries do not put a model under contract, and the differences from the code
   are neither errors nor warnings: they are the **target**, information on what will
-  change (:class:`Target`; ``docs access --diff``, ``docs query --part access``). A
-  test that is not written yet is a warning (``test not written yet``). A model that
-  is also named by a contract document is compared with that document only.
+  change (:class:`Target`; ``docs access --diff``, ``docs query --part access``) —
+  also a model that is not in the code yet. A test that is not written yet is a
+  warning (``test not written yet``). A model that is also named by a contract
+  document is compared with that document only.
 
 Named actions are not computed: they need a ``test``, as does every grant with ``when``.
 A model is *under contract* as soon as one contract entry (grant or sees) names it; from
@@ -249,7 +250,7 @@ def _structure(root, cfg, model, items, index, row_models, mods) -> tuple[list[s
             msg = f"{label}: model {e.model!r} is not in the project's code or access rows"
             if item.doc.implementation is Implementation.IMPLEMENTED:
                 hard.append(msg + " although the document is IMPLEMENTED")
-            else:
+            elif not item.goal:        # the model of a PLANNED decision is not there yet: the target says so
                 soft.append(msg + " (not implemented yet?)")
         if isinstance(e, Grant):
             if (e.when or e.actions) and not e.test:
@@ -425,7 +426,8 @@ def _gaps(items: list[Item], cfg, access, rs, matrices, patterns, registry, know
 
 
 def _target(goals: list[Item], under_contract: set[str], gap_args: tuple) -> list[Target]:
-    """For every PLANNED decision with grants or sees: what the code lacks of them, and — for
+    """For every PLANNED decision with grants or sees: what the code lacks of them (a model that
+    is not there yet, a grant or sees the code does not honour), and — for
     the models only PLANNED decisions name — what it gives beyond them."""
     cfg, access, rs, matrices, patterns, registry, known, parent_of = gap_args
     if not goals:
@@ -433,6 +435,10 @@ def _target(goals: list[Item], under_contract: set[str], gap_args: tuple) -> lis
     goal_models = {i.entry.model for i in goals} - under_contract
 
     lacks: dict[Key, list[str]] = {}
+    for item in goals:
+        if not known(item.entry.model):
+            lacks.setdefault(item.key, []).append(
+                f"model {item.entry.model!r} is not in the project's code or access rows yet")
     for item, text in _gaps(goals, *gap_args):
         lacks.setdefault(item.key, []).append(text)
 

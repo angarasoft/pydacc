@@ -41,10 +41,12 @@ Rust one at the proof level.
   computes the effective implementation from them and flags disagreement with
   the hand-written axis, and `--implementation` filters on the effective one.
 - `pydacc docs access --write|--diff|--show ROLE|--model MODEL` and
-  `docs query --kind role [--ident K] [--part card|groups|matrix|menus]
+  `docs query --kind role [--ident K] [--part card|groups|matrix|menus|contract]
   [--model M]` — the roles registry (see «Roles and access» below): what each
   role can do, computed from the groups, `ir.access.csv` and menus of the
-  project, kept as per-role snapshots checked by `docs check`.
+  project, kept as per-role snapshots checked by `docs check`; `--part
+  contract` is what the live decisions design for the role, `docs query --part
+  access` the «Доступ» of a decision (see «Access contract»).
 - `pydacc mcp` — MCP server over stdio (optional extra `pip install
   'pydacc[mcp]'`, official SDK): the read-only channel tools as MCP tools with
   schemas from the signatures — map, where, refs, docs_query, docs_check,
@@ -305,6 +307,91 @@ story_role = "off"                               # off | warn | error: a story's
 
 [roles.external_groups]                          # groups of modules outside addons/ (base is built in)
 "mail.group_mail_user" = ["base.group_user"]
+```
+
+## Access contract («Доступ» of a decision)
+
+Access is designed before the code. An rfc/plan document carries a structured
+«Доступ» (`access=`, a field like `requirements`):
+
+```python
+from pydacc.spec import grant, no_access, rfc, sees
+
+doc = rfc("hrm_absents", "Заявка на отпуск", "accepted", ..., access=(
+    grant("hr_head", "hrm.leave", "cru", scope="company"),
+    grant("manager", "hrm.leave", "r", scope="subordinates_today"),
+    grant("hr_head", "hrm.leave", "action:approve", test="hrm_absents.tests.test_leave.LeaveCase.test_approve"),
+    grant("employee", "hrm.leave", "u", scope="own", when="только черновик",
+          test="hrm_absents.tests.test_leave.LeaveCase.test_edit_draft"),
+    sees("hr_head", "hrm.employee", ("general", "pdn"), note="..."),
+))
+# a decision that touches no access says so: access=(no_access("только подпись"),)
+```
+
+- `grant(role, model, ops, *, scope, when, test, note)`: `role` is a key of the
+  roles registry; `ops` ⊆ `crud` plus named actions (`"action:approve"`, a string
+  or a list); `scope` is one of `own`, `subordinates_today`, `participant`,
+  `company`, `all` — required with `crud` letters and never defaulted; `when` is a
+  condition in words. A grant with `when` or an action must name its `test`
+  (`module.tests.file.Class.method`, resolved like the tests of a scenario). Actions
+  are not computed from the code: their only check is the test.
+- `sees(role, model, data, *, note)`: the classes of data the role sees on the model.
+  The classes of fields are declared by modules in `security/data.py` (Odoo never
+  imports it): `DATA = (data_class("hrm.employee", "pdn", fields=("birthday", "inn")),)`.
+  A field no class names is `general`. Declarations of several modules add up; a
+  class outside the vocabulary, an unknown model, a field in two classes or a field
+  the model does not have is an error (a field that may come from a parent outside
+  the project — a mixin, a delegate — only a warning).
+- The *live* decisions (DRAFT or ACCEPTED, not superseded) add up to the contract of
+  a role; a role also has the contract of the roles it `includes`.
+
+**What `docs check` compares** (when the project declares roles): the access the
+files compute for a role — groups with `implied`, `ir.access.csv`, with the
+restrictions that bind everyone ANDed in — against the contract, per model that
+some live grant or sees names (that model is *under contract*: every role with
+access to it must be covered).
+
+- A domain of a row is classified into scopes (`pydacc.odoo.domains`): a leaf on
+  the current user (`user.id`, `user.partner_id.id`…) is `own`; on the user's
+  companies (`company_ids`, `company_id = False`) `company`; the project says which
+  fields mean `participant` / `subordinates_today` / `own` in `[roles.domains]`
+  (`is_subordinate_today` is built in); a leaf comparing a field with constants is a
+  filter on the data and says nothing of whose records; `&` narrows, `|` widens.
+  Scopes: everything is within `all`; `own`, `subordinates_today` and `participant`
+  are within `company` (the company rules bind every record) and not within each
+  other. The `access` operator (`('record_id', 'access', 'read')`, «as readable as
+  the parent record») is the role's own scope on the comodel of the field for the
+  same operation, followed recursively (a cycle adds nothing); a parent the role
+  cannot reach makes the row give nothing. A domain the builder cannot read (a
+  group of the user, an operator it does not know, an expression, a comodel the
+  code does not declare) is an **error naming the leaf**, never a guess.
+- The code gives MORE than the contract — an operation no live grant gives, a scope
+  not within the granted ones, a class of data no `sees` gives a role that can read
+  the model — is an error `WIDEN`. The code gives LESS — a grant whose operation or
+  scope the code does not reach, a `sees` of a role that cannot read the model —
+  is the warning `not implemented`.
+- Also errors: an unknown role (with a hint), a `when` or an action without a test,
+  a test id that does not resolve, a class of data outside the vocabulary, an
+  «Доступ» section in a project without roles. An unknown model is a warning (the
+  contract may come before the code) and an error for a decision that is
+  `IMPLEMENTED`.
+- `[roles] require_access = "off" | "warn" | "error"`: whether a decision that is
+  not `IMPLEMENTED`/`OBSOLETE` (rfc/plan, not the module contract) must have an
+  «Доступ» or `no_access(reason)`.
+
+Queries: `docs query [--module M --kind rfc --ident N] --part access` (without
+`--ident`, only the decisions that have a section), `docs query --kind role --ident K
+--part contract [--model M]` (the grants and sees of the role and of the roles it
+includes, each with the decision it comes from); MCP: the same through `docs_query`.
+`docs render` shows the section as «Доступ».
+
+```toml
+[roles]
+require_access = "off"                      # off | warn | error
+data_classes = ["general", "pdn", "pay", "medical"]   # the vocabulary of sees / data_class
+
+[roles.domains]                             # field-path patterns (fnmatch) of a leaf -> its scope
+participant = ["current_approver_ids", "log_ids.user_id"]
 ```
 
 ## Not done yet (next slices)

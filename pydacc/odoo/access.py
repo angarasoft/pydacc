@@ -33,6 +33,7 @@ from pathlib import Path
 from xml.parsers import expat
 
 from ..stories import ModuleInfo, dependency_order, modules
+from .domains import ALL, NONE, PARENT, UNKNOWN, Classified, classify, is_unknown, region_and, region_or
 
 OPS = "crud"
 RESTRICTED_NAMES = ("res.groups", "ir.ui.menu", "ir.access")  # models a <function>/<delete> must not touch
@@ -206,6 +207,7 @@ class AccessModel:
         self.modules: dict[str, ModuleInfo] = {}
         self.problems: list[str] = []
         self._by_group: dict[str, list[AccessRow]] | None = None
+        self._restrictions: dict[str, dict[str, list[str]]] | None = None
 
     # -- queries ----------------------------------------------------------
 
@@ -261,6 +263,63 @@ class AccessModel:
             model: {dom: sorted(ops, key=OPS.index) for dom, ops in sorted(doms.items())}
             for model, doms in sorted(out.items())
         }
+
+    def scope_region(
+        self, matrix, model: str, op: str, patterns: dict[str, tuple[str, ...]] | None = None,
+        parent_of=None, _seen: frozenset = frozenset(),
+    ) -> Classified:
+        """The records a permission on ``(model, op)`` reaches, as classes of domains
+        (:mod:`pydacc.odoo.domains`): the rows' domains OR together, the restrictions
+        that bind everyone AND on top. No permission — no records. An unreadable
+        domain makes the region unknown (``unknown`` names its leaves).
+
+        A row that inherits from a parent record (``('record_id', 'access', 'read')``)
+        reaches what the same ``matrix`` gives on the comodel of the field for the same
+        operation — recursively; ``parent_of(model, field path)`` names the comodel
+        (``None``: unknown). A parent the role has no access to makes the row give
+        nothing; a cycle of parents adds nothing."""
+        per_op = matrix.get(model, {})
+        if op not in per_op or (model, op) in _seen:
+            return Classified(NONE)
+        unknown: list[str] = []
+        if per_op[op] is None:
+            region = ALL
+        else:
+            region = NONE
+            for dom in sorted(per_op[op]):
+                part = classify(dom, patterns)
+                region = region_or(region, part.region)
+                unknown += part.unknown
+        if self._restrictions is None:
+            self._restrictions = self.restrictions()
+        for dom, ops in self._restrictions.get(model, {}).items():
+            if op in ops:
+                part = classify(dom, patterns)
+                region = region_and(region, part.region)
+                unknown += part.unknown
+        region = self._inherit_parents(region, matrix, model, op, patterns, parent_of, _seen | {(model, op)}, unknown)
+        return Classified(region, tuple(unknown) if is_unknown(region) else ())
+
+    def _inherit_parents(self, region, matrix, model, op, patterns, parent_of, seen, unknown):
+        """Replace the ``parent:<field>`` atoms of a region by the region of the parent."""
+        if not any(c.startswith(PARENT) for term in region for c in term):
+            return region
+        out = NONE
+        for term in region:
+            part = frozenset({frozenset(c for c in term if not c.startswith(PARENT))})
+            for atom in sorted(c for c in term if c.startswith(PARENT)):
+                path = atom[len(PARENT):]
+                comodel = parent_of(model, path) if parent_of else None
+                if comodel is None:
+                    unknown.append(f"('{path}', 'access', …): the comodel of {model}.{path} is not found in the project's code")
+                    parent = frozenset({frozenset({UNKNOWN})})
+                else:
+                    got = self.scope_region(matrix, comodel, op, patterns, parent_of, seen)
+                    parent = got.region
+                    unknown += got.unknown
+                part = region_and(part, parent)
+            out = region_or(out, part)
+        return out
 
     def visible_menus(self, closure, matrix=None, debug: bool = False) -> list[str]:
         """Menus a user with ``closure`` sees in ``load_menus`` (sorted ids)."""

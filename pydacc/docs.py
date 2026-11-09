@@ -17,7 +17,7 @@ import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .spec import PRIORITIES, Doc, RFC_SECTIONS, Ref, Status, Story
+from .spec import PRIORITIES, Doc, NoAccess, RFC_SECTIONS, Ref, Sees, Status, Story
 
 RFC_FILENAME = "__rfc__.py"  # module contract (root, pairs with __manifest__.py)
 RFC_DIRNAME = "rfc"          # numbered decisions rfc/NNNN.py (not imported by Odoo)
@@ -243,11 +243,30 @@ def to_dict(loc: Located, doc: Doc, effective: Status) -> dict:
             }
             for q in doc.requirements
         ],
+        **({"access": [e.as_dict() for e in doc.access]} if doc.access else {}),
     }
 
 
 def render_json(loc: Located, doc: Doc, effective: Status) -> str:
     return json.dumps(to_dict(loc, doc, effective), ensure_ascii=False, indent=2)
+
+
+def _access_line(entry) -> str:
+    """One line of the «Доступ» section: a grant, a sees or the no-change statement."""
+    if isinstance(entry, NoAccess):
+        return f"- Доступ не меняется: {entry.reason}"
+    if isinstance(entry, Sees):
+        line = f"- `{entry.role}` видит `{entry.model}`: {', '.join(entry.data)}"
+    else:
+        ops = " ".join(([entry.ops] if entry.ops else []) + [f"action:{a}" for a in entry.actions])
+        line = f"- `{entry.role}` · `{entry.model}` · {ops}"
+        if entry.scope:
+            line += f" · область: {entry.scope}"
+        if entry.when:
+            line += f" · если: {entry.when}"
+        if entry.test:
+            line += " · тест: " + ", ".join(f"`{t}`" for t in entry.test)
+    return line + (f" — {entry.note}" if entry.note else "")
 
 
 def render_md(loc: Located, doc: Doc, effective: Status) -> str:
@@ -279,6 +298,9 @@ def render_md(loc: Located, doc: Doc, effective: Status) -> str:
             if q.refs:
                 lines.append("- **Связано:** " + ", ".join(f"`{_fmt(_key_of(r))}`" for r in q.refs))
             lines.append("")
+    if doc.access:
+        lines += ["", "## Доступ", ""]
+        lines += [_access_line(e) for e in doc.access]
     if doc.invariants:
         lines += ["", "## Инварианты", ""]
         lines += [f"- {i}" for i in doc.invariants]

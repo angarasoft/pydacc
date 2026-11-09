@@ -46,6 +46,7 @@ from .odoo.digest import (
     render_xml as digest_xml,
     resolve_source,
 )
+from .data_classes import discover_data
 from .roles import discover_roles
 from .roles_snapshot import run_access
 from .query import PARTS, QueryError, render_text as query_text, render_xml as query_xml, run_query
@@ -210,6 +211,8 @@ def _cmd_docs_list() -> int:
         skip = ()
     for f in discover_roles(_root(), skip):
         print(f"{f.rel}\troles\t{f.layer}\t{f.module}")
+    for f in discover_data(_root(), skip):
+        print(f"{f.rel}\tdata\t{f.layer}\t{f.module}")
     return 0
 
 
@@ -619,8 +622,9 @@ def main(argv: list[str] | None = None) -> int:
     query_p.add_argument("--ident", default=None,
                          help="only this document (rfc/plan/story number, or '' for the module contract)")
     query_p.add_argument("--part", choices=PARTS, default="card",
-                         help="card (default), status, requirements, scenarios, … of the selected docs; "
-                              "for roles: card, groups, matrix, menus")
+                         help="card (default), status, requirements, scenarios, access (the «Доступ» of a "
+                              "decision), … of the selected docs; for roles: card, groups, matrix, menus, "
+                              "contract (what the live decisions design for the role; --model M filters it)")
     query_p.add_argument("--model", default=None,
                          help="who can do what on this model (roles with access, ops, domains)")
     query_p.add_argument("--req", default=None,

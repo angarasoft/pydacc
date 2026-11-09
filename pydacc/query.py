@@ -9,8 +9,10 @@ anywhere, or every P0 requirement not yet implemented.
 
 Stories answer from their own file; the composed guide of a solution stays
 ``docs render --solution`` (composition depends on what is installed). Roles
-(``--kind role``, parts card/groups/matrix/menus, ``--model M``) answer from
-the roles registry and the access data computed from the project's files.
+(``--kind role``, parts card/groups/matrix/menus/contract, ``--model M``) answer
+from the roles registry and the access data computed from the project's files;
+``--part access`` of a decision is its «Доступ», ``--part contract`` of a role is
+what the live decisions design for it.
 """
 
 from __future__ import annotations
@@ -27,10 +29,11 @@ from .spec import PRIORITIES, Doc, Implementation, Ref, Story
 if TYPE_CHECKING:
     from .roles import RoleCache
 
-DOC_PARTS = ("card", "status", "summary", "invariants", "open-questions", "requirements", "sections")
+DOC_PARTS = ("card", "status", "summary", "invariants", "open-questions", "requirements", "sections", "access")
 STORY_PARTS = ("card", "scenarios", "steps", "implements")
-ROLE_PARTS = ("card", "groups", "matrix", "menus")
-PARTS = DOC_PARTS + STORY_PARTS + ("groups", "matrix", "menus")
+ROLE_PARTS = ("card", "groups", "matrix", "menus", "contract")
+PARTS = DOC_PARTS + STORY_PARTS + ("groups", "matrix", "menus", "contract")
+ROLE_ONLY_PARTS = ("groups", "matrix", "menus", "contract")
 
 Key = tuple[str, str, str]
 
@@ -112,6 +115,10 @@ def _doc_part(key: Key, loc: Located, doc: Doc, sb: dict[Key, list[Key]], part: 
             "key": fmt_key(key),
             "sections": [{"title": s.title, "chars": len(s.body)} for s in doc.sections],
         }
+    if part == "access":
+        from .contract import doc_access_payload
+
+        return doc_access_payload(key, loc, doc, sb)
     # requirements
     return {
         "key": fmt_key(key),
@@ -238,15 +245,15 @@ def run_query(
     if req is None:
         if model is not None and kind is None:
             kind = "role"
-        if part in ("groups", "matrix", "menus") and kind is None:
+        if part in ROLE_ONLY_PARTS and kind is None:
             kind = "role"
         if kind == "role":
             if part not in ROLE_PARTS:
                 raise QueryError(f"part {part!r} is not for roles; use one of {', '.join(ROLE_PARTS)}")
-            return _role_query(root, module, ident, part, model, role_cache)
+            return _role_query(root, module, ident, part, model, role_cache, snapshot)
         if model is not None:
             raise QueryError("--model asks who can do what on a model: use it with --kind role")
-        if part in ("groups", "matrix", "menus"):
+        if part in ROLE_ONLY_PARTS:
             raise QueryError(f"part {part!r} is for roles (--kind role)")
 
     if snapshot is not None:
@@ -289,6 +296,12 @@ def run_query(
         )
     entries.sort(key=lambda e: e[0])
     out = [payload for _, payload in entries]
+    if part == "access" and ident is None:
+        from .contract import has_access
+
+        out = [b for b in out if has_access(b)]      # a query across documents lists those that say something
+        if not out:
+            raise QueryError("no docs with an «Доступ» section match the query")
     if part == "requirements" and (priority is not None or implementation is not None):
         for block in out:
             block["requirements"] = [
@@ -308,7 +321,7 @@ def run_query(
 
 def _role_query(
     root: Path, module: str | None, ident: str | None, part: str, model: str | None,
-    cache: "RoleCache | None",
+    cache: "RoleCache | None", snapshot: DocsSnapshot | None = None,
 ) -> list[dict]:
     from .roles import load_role_model, model_payload, role_payload, select_roles
 
@@ -318,6 +331,22 @@ def _role_query(
     keys = select_roles(rm, module, ident)
     if not keys:
         raise QueryError("no roles match the query; roles: " + ", ".join(sorted(rm.rs.roles)))
+    if part == "contract":
+        # the contract is what the documents say: the registry must be sound, the access data is not read
+        if rm.rs.problems:
+            raise QueryError(
+                f"the roles registry has {len(rm.rs.problems)} problem(s) — run `pydacc docs check`; "
+                "first: " + rm.rs.problems[0]
+            )
+        from .contract import role_contract_payload
+
+        docs, sb = (snapshot.registry()[:2]) if snapshot is not None else loaded_docs(root)[:2]
+        blocks = [role_contract_payload(rm.rs, docs, sb, k) for k in keys]
+        if model is not None:
+            for b in blocks:
+                b["grants"] = [g for g in b["grants"] if g["model"] == model]
+                b["sees"] = [x for x in b["sees"] if x["model"] == model]
+        return blocks
     if model is not None or part != "card":
         problems = rm.problems
         if problems:
@@ -376,6 +405,10 @@ def render_text(payload: list[dict], part: str) -> str:
         from .roles import render_role_text
 
         return render_role_text(payload)
+    if part == "access":
+        from .contract import render_access_text
+
+        return render_access_text(payload)
     if part == "card":
         return _cards_text(payload)
     lines: list[str] = []

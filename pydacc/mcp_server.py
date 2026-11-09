@@ -176,10 +176,12 @@ def build_server(root: Path):
         (read-only). A decision card (`part=card`, the default) carries the
         computed status including supersedes; `part` is one of:
         card, status, summary, invariants, open-questions, requirements,
-        sections (rfc/plan/user) or scenarios, steps, implements (stories) or,
+        sections, access (rfc/plan/user; `access` is the «Доступ» of a decision —
+        its grants and sees) or scenarios, steps, implements (stories) or,
         with `kind=role`, card, groups, matrix, menus (who the role is, its
         groups with what they imply, models with operations and domains, visible
-        menus); `model=M` answers who can do what on a model.
+        menus) and contract (what the live decisions design for the role;
+        `model=M` narrows it); `model=M` alone answers who can do what on a model.
         `req=IDENT` returns one requirement in full (what/why/affects/used_in),
         searched across modules. With `part=requirements`, `priority` (P0–P2)
         and `implementation` (planned/in_progress/implemented/obsolete) filter

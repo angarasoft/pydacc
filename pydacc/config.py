@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .gate import Check
+from .odoo.domains import DEFAULT_DOMAIN_PATTERNS, PATTERN_CLASSES
+from .spec import DEFAULT_DATA_CLASSES, GENERAL_CLASS
 
 _IDENT = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -75,6 +77,7 @@ def load_mcp_tools(root: Path) -> list[dict]:
 
 
 STORY_ROLE_MODES = ("off", "warn", "error")
+REQUIRE_ACCESS_MODES = ("off", "warn", "error")
 
 
 @dataclass(frozen=True)
@@ -90,6 +93,16 @@ class RolesConfig:
     outside ``addons/`` a role may reference, with what each implies (the groups
     of ``base`` are built in). ``story_role`` — whether a story's ``role`` must be
     a role key: ``off`` (default, while stories carry free text), ``warn``, ``error``.
+
+    The access contract of rfc/plan documents (``access=``): ``require_access`` —
+    whether an in-flight decision (DRAFT/ACCEPTED, planned or in progress) must
+    have an «Доступ» section or ``no_access(reason)``: ``off`` (default), ``warn``,
+    ``error``. ``data_classes`` — the classes of data ``sees`` and ``data_class``
+    may use (``general`` always among them). ``domains`` — which classes of
+    records an ``ir.access`` domain leaf means: ``{class: [fnmatch patterns of the
+    leaf's field path]}`` for ``own``, ``subordinates_today``, ``participant``,
+    ``company`` (the default maps ``is_subordinate_today``); a class named here
+    replaces its default patterns.
     """
 
     snapshots: str | None = None
@@ -98,6 +111,11 @@ class RolesConfig:
     skip_layers: tuple[str, ...] = ()
     external_groups: dict[str, tuple[str, ...]] = field(default_factory=dict, hash=False)
     story_role: str = "off"
+    require_access: str = "off"
+    data_classes: tuple[str, ...] = DEFAULT_DATA_CLASSES
+    domains: dict[str, tuple[str, ...]] = field(
+        default_factory=lambda: dict(DEFAULT_DOMAIN_PATTERNS), hash=False
+    )
 
 
 def load_roles_config(root: Path) -> RolesConfig:
@@ -127,6 +145,25 @@ def load_roles_config(root: Path) -> RolesConfig:
     mode = text("story_role", "off")
     if mode not in STORY_ROLE_MODES:
         raise ValueError(f"[roles] story_role must be one of {', '.join(STORY_ROLE_MODES)}")
+    require = text("require_access", "off")
+    if require not in REQUIRE_ACCESS_MODES:
+        raise ValueError(f"[roles] require_access must be one of {', '.join(REQUIRE_ACCESS_MODES)}")
+    classes = section.get("data_classes", list(DEFAULT_DATA_CLASSES))
+    if (not isinstance(classes, list) or not classes
+            or not all(isinstance(x, str) and x.strip() for x in classes)):
+        raise ValueError("[roles] data_classes must be a list of non-empty strings")
+    if GENERAL_CLASS not in classes or len(set(classes)) != len(classes):
+        raise ValueError(f"[roles] data_classes must include {GENERAL_CLASS!r} once and no class twice")
+    domains = dict(DEFAULT_DOMAIN_PATTERNS)
+    table = section.get("domains", {})
+    if not isinstance(table, dict):
+        raise ValueError("[roles.domains] must be a table")
+    for name, patterns in table.items():
+        if name not in PATTERN_CLASSES:
+            raise ValueError(f"[roles.domains] {name!r}: use one of {', '.join(PATTERN_CLASSES)}")
+        if not isinstance(patterns, list) or not all(isinstance(x, str) and x.strip() for x in patterns):
+            raise ValueError(f"[roles.domains] {name} must be a list of field-path patterns")
+        domains[name] = tuple(patterns)
     return RolesConfig(
         snapshots=snapshots,
         zone_model=text("zone_model", None),
@@ -134,4 +171,7 @@ def load_roles_config(root: Path) -> RolesConfig:
         skip_layers=tuple(layers),
         external_groups={k: tuple(v) for k, v in external.items()},
         story_role=mode,
+        require_access=require,
+        data_classes=tuple(classes),
+        domains=domains,
     )

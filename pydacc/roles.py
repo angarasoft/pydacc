@@ -46,8 +46,11 @@ class RolesFile:
     rel: str
 
 
-def discover_roles(root: Path, skip_layers: tuple[str, ...] | list[str] = ()) -> list[RolesFile]:
-    """Every ``addons/<layer>/<module>/security/roles.py`` (layers in ``skip_layers`` excluded)."""
+def discover_roles(
+    root: Path, skip_layers: tuple[str, ...] | list[str] = (), filename: str = ROLES_FILENAME,
+) -> list[RolesFile]:
+    """Every ``addons/<layer>/<module>/security/roles.py`` (layers in ``skip_layers``
+    excluded); ``filename`` finds its neighbour ``data.py`` the same way."""
     found: list[RolesFile] = []
     addons = root / "addons"
     if not addons.is_dir():
@@ -56,7 +59,7 @@ def discover_roles(root: Path, skip_layers: tuple[str, ...] | list[str] = ()) ->
         if layer_dir.name in skip_layers:
             continue
         for mod_dir in sorted(p for p in layer_dir.iterdir() if p.is_dir()):
-            path = mod_dir / ROLES_DIRNAME / ROLES_FILENAME
+            path = mod_dir / ROLES_DIRNAME / filename
             if path.is_file():
                 found.append(RolesFile(path, layer_dir.name, mod_dir.name, path.relative_to(root).as_posix()))
     return found
@@ -486,14 +489,17 @@ def _story_role_problems(model: RoleModel) -> tuple[list[str], list[str]]:
 
 
 def roles_check(root: Path) -> tuple[list[str], list[str]]:
-    """(hard problems, soft warnings) of the roles registry; ``([], [])`` when the
-    project declares no roles (the common case costs one directory walk)."""
+    """(hard problems, soft warnings) of the roles registry and of the access contract
+    written in the documents (:mod:`pydacc.contract`); ``([], [])`` when the project
+    declares no roles and no document has an «Доступ» section."""
     try:
         cfg = load_roles_config(root)
     except ValueError as exc:
         return [f"pydacc.toml: {exc}"], []
+    from .contract import contract_check
+
     if not discover_roles(root, cfg.skip_layers):
-        return [], []
+        return contract_check(root, cfg, None)     # no registry: only a contract written in a document speaks
     model = load_role_model(root, cfg)
     if model is None:
         return [], []
@@ -511,7 +517,8 @@ def roles_check(root: Path) -> tuple[list[str], list[str]]:
         from .roles_snapshot import snapshot_problems
 
         hard += snapshot_problems(model)
-    return hard, soft
+    c_hard, c_soft = contract_check(root, cfg, model)
+    return hard + c_hard, soft + c_soft
 
 
 # --------------------------------------------------------------------------
@@ -646,6 +653,10 @@ def render_role_text(payload: list[dict]) -> str:
             if b["zones"]:
                 lines.append("  zones: " + ", ".join(f"{z['code']}({z['level']})" for z in b["zones"]))
             lines.append(f"  {b['path']}")
+        elif part == "contract":
+            from .contract import render_contract_text
+
+            lines.append(render_contract_text(b))
         elif part == "groups":
             lines.append(f"{b['key']} · {len(b['groups'])} groups")
             lines += [f"  {g['group']} -> {' '.join(g['implied']) or '-'}" for g in b["groups"]]

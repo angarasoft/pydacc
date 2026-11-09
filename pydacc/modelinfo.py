@@ -9,7 +9,9 @@ the XML data files, cheaply and without a database.
 from __future__ import annotations
 
 import ast
+import os
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -118,6 +120,141 @@ def model_fields(root: Path, model: str) -> dict:
         "inherited_by": inherited_by,
         "fields": fields,
     }
+
+
+_FRAMEWORK_FIELDS = frozenset({"id", "display_name", "create_uid", "create_date", "write_uid", "write_date"})
+_INDEX_SKIP_DIRS = {"tests", "rfc", "plan", "stories", "docs", "static", "__pycache__", "migrations", "i18n"}
+
+
+@dataclass
+class ModelIndex:
+    """Which models and fields the project's own code declares (one AST pass).
+
+    ``declared`` — models with a ``_name`` of the project; ``extended`` — models
+    the project only extends (``_inherit`` without ``_name``: platform models);
+    ``fields`` — the fields of the classes of a model, extensions included;
+    ``parents`` — what a model inherits (``_inherit`` mixins, ``_inherits``).
+    """
+
+    declared: set[str] = field(default_factory=set)
+    extended: set[str] = field(default_factory=set)
+    fields: dict[str, set[str]] = field(default_factory=dict)
+    parents: dict[str, set[str]] = field(default_factory=dict)
+    comodels: dict[str, dict[str, str]] = field(default_factory=dict)     # model -> Many2one field -> comodel
+
+    def comodel(self, model: str, path: str) -> str | None:
+        """The model a field path ends in, following its Many2one fields through the
+        model and its project-declared parents (``None`` when a step is not found)."""
+        for segment in path.split("."):
+            found = None
+            seen: set[str] = set()
+            stack = [model]
+            while stack and found is None:
+                name = stack.pop()
+                if name in seen:
+                    continue
+                seen.add(name)
+                found = self.comodels.get(name, {}).get(segment)
+                stack.extend(self.parents.get(name, ()))
+            if found is None:
+                return None
+            model = found
+        return model
+
+    def known(self, model: str) -> bool:
+        return model in self.declared or model in self.extended
+
+    def fields_of(self, model: str) -> tuple[set[str], bool] | None:
+        """``(fields, complete)`` of a known model, ``None`` for an unknown one. The
+        fields are the project's own, those of its project-declared parents and the
+        framework's; ``complete`` is False when a parent comes from outside the
+        project (a mixin, a delegate): a field not found may be that parent's."""
+        if not self.known(model):
+            return None
+        seen: set[str] = set()
+        stack = [model]
+        out = set(_FRAMEWORK_FIELDS)
+        complete = True
+        while stack:
+            name = stack.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            if name not in self.declared and name != model:
+                complete = False
+                continue
+            out |= self.fields.get(name, set())
+            stack.extend(self.parents.get(name, ()))
+        if model not in self.declared:
+            complete = False      # a platform model the project extends: most fields are not ours
+        return out, complete
+
+
+def _dict_keys(node: ast.AST) -> list[str]:
+    if isinstance(node, ast.Dict):
+        return [k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+    return []
+
+
+def model_index(root: Path, modules, skip_layers=()) -> ModelIndex:
+    """Scan the product code of ``modules`` (``{name: ModuleInfo}`` of
+    :func:`pydacc.stories.modules`), leaving out ``skip_layers`` and non-code dirs."""
+    index = ModelIndex()
+    for info in sorted(modules.values(), key=lambda m: m.name):
+        if info.layer in skip_layers:
+            continue
+        for dirpath, dirnames, filenames in os.walk(info.path):
+            dirnames[:] = sorted(d for d in dirnames if d not in _INDEX_SKIP_DIRS)
+            for fname in sorted(filenames):
+                if not fname.endswith(".py"):
+                    continue
+                try:
+                    text = (Path(dirpath) / fname).read_text(encoding="utf-8")
+                    if "_name" not in text and "_inherit" not in text:
+                        continue
+                    tree = ast.parse(text)
+                except (SyntaxError, UnicodeDecodeError, OSError):
+                    continue
+                for node in tree.body:
+                    if isinstance(node, ast.ClassDef):
+                        _index_class(index, node)
+    return index
+
+
+def _index_class(index: ModelIndex, node: ast.ClassDef) -> None:
+    name, inherit = _class_targets(node)
+    delegates: list[str] = []
+    for stmt in node.body:
+        if (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
+                and isinstance(stmt.targets[0], ast.Name) and stmt.targets[0].id == "_inherits"):
+            delegates = _dict_keys(stmt.value)
+    if name:
+        target, mixins = name, [i for i in inherit if i != name]
+        index.declared.add(name)
+    elif inherit:
+        target, mixins = inherit[0], inherit[1:]
+        index.extended.add(target)
+    else:
+        return
+    index.parents.setdefault(target, set()).update(mixins, delegates)
+    index.fields.setdefault(target, set()).update(f[0] for f in _field_decls(node))
+    index.comodels.setdefault(target, {}).update(_many2one_targets(node))
+
+
+def _many2one_targets(node: ast.ClassDef) -> dict[str, str]:
+    """``x = fields.Many2one('model', …)`` / ``comodel_name='model'`` → {x: 'model'}."""
+    out: dict[str, str] = {}
+    for stmt in node.body:
+        if not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)
+                and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Attribute)
+                and stmt.value.func.attr == "Many2one" and isinstance(stmt.value.func.value, ast.Name)
+                and stmt.value.func.value.id == "fields"):
+            continue
+        call = stmt.value
+        args = list(call.args[:1]) + [k.value for k in call.keywords if k.arg == "comodel_name"]
+        if args and isinstance(args[0], ast.Constant) and isinstance(args[0].value, str):
+            out[stmt.targets[0].id] = args[0].value
+    return out
 
 
 def _full_id(module: str, raw: str) -> str:

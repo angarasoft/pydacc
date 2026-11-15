@@ -125,5 +125,55 @@ class EvidenceCheckTest(unittest.TestCase):
         self.assertTrue(any("R9" in p and "empty name" in p for p in problems))
 
 
+class PlannedWarningTargetTest(unittest.TestCase):
+    """«PLANNED but model exists» — только для моделей, которые target определяет или расширяет."""
+
+    def _root(self, targets: dict[str, str]) -> Path:
+        root = Path(tempfile.mkdtemp())
+        base = root / "addons" / "base"
+        for mod, code in {
+            "hrm_core": 'class E:\n    _name = "hrm.employee"\n',
+            "hrm_ext": 'class X:\n    _inherit = "hrm.employee"\n',
+            "hrm_ext2": 'class Y:\n    _inherit = ["mail.thread", "hrm.employee"]\n',
+            "hrm_empty": "",
+        }.items():
+            (base / mod / "models").mkdir(parents=True)
+            (base / mod / "models" / "m.py").write_text(code, encoding="utf-8")
+        (root / "deploy").mkdir()
+        reqs = "".join(
+            f"  req('{ident}', 'Работа с hrm.employee', why='w', affects='a', used_in=('m',),\n"
+            f"      implementation=Implementation.PLANNED, target={target!r}),\n"
+            for ident, target in targets.items()
+        )
+        (base / "hrm_core" / "rfc").mkdir()
+        (base / "hrm_core" / "rfc" / "0001.py").write_text(
+            "from pydacc.spec import rfc, Status, req, Implementation\n"
+            "RFC = rfc(module='hrm_core', title='T', status=Status.DRAFT, requirements=(\n"
+            + reqs + "))\n",
+            encoding="utf-8",
+        )
+        return root
+
+    def _warned(self, targets: dict[str, str]) -> set[str]:
+        _, soft = evidence_check(self._root(targets))
+        return {i for i in targets if any(f"requirement {i}:" in s and "hrm.employee" in s for s in soft)}
+
+    def test_model_of_other_module_not_warned(self):
+        self.assertEqual(self._warned({"A": "hrm_empty"}), set())
+
+    def test_model_defined_in_target_warned(self):
+        self.assertEqual(self._warned({"A": "hrm_core"}), {"A"})
+
+    def test_model_extended_in_target_warned(self):
+        self.assertEqual(self._warned({"A": "hrm_ext", "B": "hrm_ext2"}), {"A", "B"})
+
+    def test_missing_target_module_not_warned(self):
+        self.assertEqual(self._warned({"A": "hrm_future"}), set())
+
+    def test_target_not_a_module_keeps_any_model(self):
+        targets = {"A": "deploy", "B": "scripts/lint.py", "C": "requirements.in", "D": ""}
+        self.assertEqual(self._warned(targets), set(targets))
+
+
 if __name__ == "__main__":
     unittest.main()

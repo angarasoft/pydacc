@@ -107,9 +107,12 @@ def scan(root: Path, addons_only: bool = False) -> list[Model]:
                 if target == "_name":
                     name = _str_constant(value)
                 elif target == "_inherit":
-                    v = _str_constant(value)
-                    if v is not None:
-                        inherit.append(v)
+                    if isinstance(value, (ast.List, ast.Tuple)):
+                        inherit += [v for v in map(_str_constant, value.elts) if v is not None]
+                    else:
+                        v = _str_constant(value)
+                        if v is not None:
+                            inherit.append(v)
                 elif target == "_fields" and isinstance(value, ast.Dict):
                     fields = [
                         key.value

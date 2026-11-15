@@ -21,16 +21,49 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from .docs import loaded_docs
-from .introspect_ast import scan
+from .introspect_ast import Model, scan
 from .spec import Implementation, Requirement
 from .stories import _TestIndex, modules
 
 _MODEL_RE = re.compile(r"\b[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){1,2}\b")
+_MODULE_NAME_RE = re.compile(r"[a-z][a-z0-9_]*")
 
 
 def model_registry(root: Path) -> set[str]:
     """``_name`` of every project model (addons only, no vendored code)."""
     return {m.name for m in scan(root, addons_only=True)}
+
+
+def _owner_module(model: Model) -> str:
+    """Addon module of a scanned model: ``addons/<layer>/<module>/...``."""
+    parts = Path(model.path).parts
+    return parts[2] if len(parts) >= 3 else ""
+
+
+def target_models(
+    root: Path, mods: dict, scanned: list[Model], target: str
+) -> set[str] | None:
+    """Models the requirement's executor module defines or extends (``_inherit``).
+
+    A requirement is implemented by the code of its ``target`` module, so a
+    model mentioned in its text only counts as forgotten evidence when the
+    target defines or extends it. ``None`` — no restriction (no target, or the
+    target is not a module: a path, a file, a directory outside addons).
+    An empty set — the target looks like a module name but there is no such
+    module yet: the requirement cannot be implemented, nothing to warn about.
+    """
+    if not target:
+        return None
+    if target in mods:
+        found: set[str] = set()
+        for m in scanned:
+            if _owner_module(m) == target:
+                found.add(m.name)
+                found.update(m.inherit)
+        return found
+    if _MODULE_NAME_RE.fullmatch(target) and not (root / target).exists():
+        return set()
+    return None
 
 
 def xmlid_registry(root: Path) -> set[str]:
@@ -110,14 +143,16 @@ def evidence_check(root: Path) -> tuple[list[str], list[str]]:
 
     Hard (only for requirements that declared evidence/tests — opt-in, so the
     migration is gradual): the hand-written axis disagrees with the computed
-    one. Soft (always): a PLANNED requirement whose text names an existing
-    model not declared in evidence.
+    one. Soft (always): a PLANNED requirement whose text names a model that its
+    target module defines or extends, not declared in evidence (models of other
+    modules are only touched, not implemented, by the requirement).
     """
     docs, _, _ = loaded_docs(root)
     if not docs:
         return [], []
     mods, _ = modules(root)
-    models = model_registry(root)
+    scanned = scan(root, addons_only=True)
+    models = {m.name for m in scanned}
     xmlids = xmlid_registry(root)
     index = _TestIndex(root, mods)
 
@@ -136,6 +171,9 @@ def evidence_check(root: Path) -> tuple[list[str], list[str]]:
             if q.implementation is Implementation.PLANNED:
                 text = " ".join([q.what, q.affects, *q.used_in, q.target])
                 mentioned = {t for t in _MODEL_RE.findall(text) if t in models}
+                owned = target_models(root, mods, scanned, q.target)
+                if owned is not None:
+                    mentioned &= owned
                 declared_models = {e.name for e in q.evidence if e.kind == "model"}
                 missing = sorted(mentioned - declared_models)
                 if missing:

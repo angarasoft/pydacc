@@ -13,6 +13,7 @@ from . import __version__
 from .access import emit_docs, map_, refs_, where_
 from .config import load_checks, load_roles_config, load_snapshot_links
 from .deadfields import report as deadfields_report
+from .arch import render_all
 from .docs import (
     discover,
     effective_status,
@@ -271,80 +272,9 @@ def _cmd_docs_render(module: str | None, kind: str | None, ident: str | None, fm
     return 0
 
 
-ARCH_HEADER = "pydacc-render"
-
-
-def _arch_source_hash(root: Path, rels: list[str]) -> str:
-    """Hash of the latest commit touching any of the doc files (relative paths)."""
-    r = subprocess.run(
-        ["git", "-C", str(root), "log", "-1", "--format=%H", "--", *rels],
-        capture_output=True, text=True,
-    )
-    return r.stdout.strip()
-
-
-def _render_module_md(root: Path, module: str, docs, sb, stories) -> str:
-    """Markdown of every doc and story of one module, concatenated."""
-    keys = sorted(k for k in (*docs, *stories) if k[0] == module)
-    parts = []
-    for key in keys:
-        if key in stories:
-            loc, story = stories[key]
-            parts.append(render_story_md(root, loc, story))
-        else:
-            loc, doc = docs[key]
-            parts.append(render_md(loc, doc, effective_status(doc, key in sb)))
-    return "\n\n".join(parts)
-
-
-def _arch_header_hash(path: Path) -> str:
-    """Hash embedded in a rendered file's header, or '' when missing."""
-    try:
-        first = path.read_text(encoding="utf-8").splitlines()[0]
-    except (IndexError, OSError):
-        return ""
-    if ARCH_HEADER not in first:
-        return ""
-    for part in first.split():
-        if part.startswith("hash="):
-            return part[len("hash="):]
-    return ""
-
-
 def _cmd_render_arch(out: str, stale: bool) -> int:
-    """Render every module to out/<module>.md with a source-hash header (--stale: report)."""
-    root = _root()
-    out_dir = Path(out)
-    located = discover(root)
-    docs, sb, _ = loaded_docs(root)
-    stories, _ = loaded_stories(root)
-    by_module: dict[str, list] = {}
-    for loc in located:
-        by_module.setdefault(loc.module, []).append(loc)
-    if not by_module:
-        print("docs render --all: no docs found", file=sys.stderr)
-        return 2
-    if stale:
-        stale_files = []
-        for module in sorted(by_module):
-            current = _arch_source_hash(root, [loc.rel for loc in by_module[module]])
-            if _arch_header_hash(out_dir / f"{module}.md") != current:
-                stale_files.append(f"{module}.md")
-        if stale_files:
-            print("stale: " + ", ".join(stale_files))
-            return 1
-        print("arch renders fresh")
-        return 0
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for module in sorted(by_module):
-        current = _arch_source_hash(root, [loc.rel for loc in by_module[module]])
-        body = _render_module_md(root, module, docs, sb, stories)
-        (out_dir / f"{module}.md").write_text(
-            f"<!-- {ARCH_HEADER} module={module} hash={current} -->\n\n{body}",
-            encoding="utf-8",
-        )
-    print(f"rendered {len(by_module)} modules to {out_dir}")
-    return 0
+    """One file per document under out/<module>/ plus indexes (--stale: report, write nothing)."""
+    return render_all(_root(), Path(out), stale)
 
 
 def _cmd_docs_query(

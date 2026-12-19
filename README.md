@@ -235,6 +235,40 @@ Composition a consumer must apply (mirrors `pydacc` `compose`):
 3. `key`, `section`, `order`, `title`, `intro`, `role`, `goal`, `benefit` come
    from the base story.
 
+## Architecture renders (`docs render --all`)
+
+`pydacc docs render --all --out DIR [--stale]` renders the whole registry for
+people (rfc, plan, user docs and stories) — **one file per document**, so a
+document id maps to exactly one place:
+
+```text
+DIR/index.md                      modules: link to their index, number of documents
+DIR/<module>/index.md             documents of the module: id (link), title, type, status, implementation
+DIR/<module>/<kind>-<ident>.md    hrm_core/rfc-0020.md, plan-0001.md, story-0003.md
+DIR/<module>/<kind>.md            a document without a number: rfc.md (`__rfc__.py`), user.md
+```
+
+- The path follows from the id `module::kind/ident` and back (`hrm_core::rfc/0020` ↔
+  `hrm_core/rfc-0020.md`; `rfc` and `plan` of the same number are different files).
+- The title is the id: `# hrm_core::rfc/0020 — <title>` (also in the single render
+  `docs render --module M --kind K --ident N`, where references stay plain text).
+- References to other documents (`Связано`, `Пересматривает`, `Ссылки`, a story's
+  `Расширяет` and `Реализует`) are relative links ``[`hrm_core::rfc/0020`](../hrm_core/rfc-0020.md)``;
+  a reference to a document that does not exist stays plain text. Section bodies are
+  free text and are not touched.
+- The first line of every file is a marker
+  `<!-- pydacc-render doc=<module>::<kind>[/<ident>] hash=<H> -->` (`index=<module>` /
+  `index` for the contents). `H` is the last git commit that touched the document's source
+  (and the sources of documents superseding it — they decide its status); an untracked file or a
+  tree outside git gets a hash of the contents. The index hash covers the set of its documents.
+- `--stale` writes nothing: it compares the markers with the sources per document and prints
+  `stale:` (outdated), `missing:` and `extra:` (a marked file no document corresponds to any more)
+  lists, exit 1; all fresh — `arch renders fresh`, exit 0.
+- Rendering removes only files **with the marker** that the new set does not contain — also the
+  flat `DIR/<module>.md` of the former one-file-per-module layout — and a directory it emptied. A file
+  without the marker is never removed or overwritten (a clash on a path to write is an error, exit 2);
+  foreign directories stay.
+
 ## Roles and access (`security/roles.py`)
 
 A role is a kind of document next to rfc/plan/story: a job (`profile`) or an

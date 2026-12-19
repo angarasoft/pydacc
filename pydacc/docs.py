@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -152,6 +153,16 @@ def _fmt(key: Key) -> str:
     return f"{module}::{kind}" + (f"/{ident}" if ident else "")
 
 
+Link = Callable[[Key], "str | None"]  # key -> relative md path of that document, None = no file
+
+
+def ref_md(key: Key, link: Link | None = None) -> str:
+    """A reference as `module::kind/ident`; a markdown link when ``link`` knows the target."""
+    text = f"`{_fmt(key)}`"
+    target = link(key) if link is not None else None
+    return f"[{text}]({target})" if target else text
+
+
 def _superseded_by(docs: dict[Key, tuple[Located, Doc]]) -> dict[Key, list[Key]]:
     """key -> list of keys that supersede it (computed, never stored)."""
     sb: dict[Key, list[Key]] = {}
@@ -269,9 +280,13 @@ def _access_line(entry) -> str:
     return line + (f" — {entry.note}" if entry.note else "")
 
 
-def render_md(loc: Located, doc: Doc, effective: Status) -> str:
+def render_md(loc: Located, doc: Doc, effective: Status, link: Link | None = None) -> str:
+    """One document as md; the title carries its id (`module::kind/ident`).
+
+    ``link`` turns references into relative links (see :func:`ref_md`); without it they stay text.
+    """
     kind_label = {"rfc": "RFC", "plan": "Plan", "user": "Пользовательская документация"}[loc.kind]
-    lines: list[str] = [f"# {doc.title}", ""]
+    lines: list[str] = [f"# {_fmt((loc.module, loc.kind, loc.ident))} — {doc.title}", ""]
     meta = [f"- **Модуль:** `{loc.module}`", f"- **Тип:** {kind_label}"]
     if loc.ident:
         meta.append(f"- **Номер:** {loc.ident}")
@@ -296,7 +311,7 @@ def render_md(loc: Located, doc: Doc, effective: Status) -> str:
                 f"- **Где используется:** {'; '.join(q.used_in)}",
             ]
             if q.refs:
-                lines.append("- **Связано:** " + ", ".join(f"`{_fmt(_key_of(r))}`" for r in q.refs))
+                lines.append("- **Связано:** " + ", ".join(ref_md(_key_of(r), link) for r in q.refs))
             lines.append("")
     if doc.access:
         lines += ["", "## Доступ", ""]
@@ -310,11 +325,11 @@ def render_md(loc: Located, doc: Doc, effective: Status) -> str:
     if doc.supersedes:
         lines += ["", "## Пересматривает", ""]
         for r in doc.supersedes:
-            lines.append(f"- `{_fmt(_key_of(r))}`")
+            lines.append(f"- {ref_md(_key_of(r), link)}")
     if doc.references:
         lines += ["", "## Ссылки", ""]
         for r in doc.references:
-            lines.append(f"- `{_fmt(_key_of(r))}`")
+            lines.append(f"- {ref_md(_key_of(r), link)}")
     return "\n".join(lines).rstrip() + "\n"
 
 

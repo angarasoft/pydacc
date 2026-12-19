@@ -134,7 +134,7 @@ class RenderTest(unittest.TestCase):
         loc, doc = docs[key]
         eff = Status.SUPERSEDED if key in sb else doc.status
         out = render_md(loc, doc, eff)
-        self.assertIn("# Payroll Engine", out)
+        self.assertIn("# payroll_core::rfc — Payroll Engine", out)
         self.assertIn("- **Реализация:** implemented", out)
         self.assertIn("## Инварианты", out)
         self.assertIn("`payroll_core::rfc/0001`", out)

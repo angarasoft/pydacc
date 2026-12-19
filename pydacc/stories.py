@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .docs import Key, Located, Stories, _find_cycle, _fmt, _key_of, loaded_stories
+from .docs import Key, Link, Located, Stories, _find_cycle, _fmt, _key_of, loaded_stories, ref_md
 from .spec import DEFAULT_STORY_ORDER, Doc, Ref, Scenario, Step, Story
 
 MANIFEST = "__manifest__.py"
@@ -703,13 +703,17 @@ def _placement(section: str, order: int) -> str:
     return section + ("" if order == DEFAULT_STORY_ORDER else f" (порядок {order})")
 
 
-def render_story_md(root: Path, loc: Located, story: Story) -> str:
-    """One story file as md: what it says by itself (an extension shows its delta)."""
+def render_story_md(root: Path, loc: Located, story: Story, link: Link | None = None) -> str:
+    """One story file as md: what it says by itself (an extension shows its delta).
+
+    The title carries the story id (`module::story/ident`); ``link`` turns references into
+    relative links (see :func:`pydacc.docs.ref_md`).
+    """
     mods, _ = modules(root)
-    lines = [f"# {story.title}", "", f"- **Модуль:** `{loc.module}`", "- **Тип:** История"]
+    lines = [f"# {_fmt((loc.module, loc.kind, loc.ident))} — {story.title}", "", f"- **Модуль:** `{loc.module}`", "- **Тип:** История"]
     lines.append(f"- **Номер:** {loc.ident}")
     if story.extends is not None:
-        lines.append(f"- **Расширяет:** `{_fmt(_key_of(story.extends))}`")
+        lines.append(f"- **Расширяет:** {ref_md(_key_of(story.extends), link)}")
     if story.section:
         lines.append(f"- **Раздел:** {_placement(story.section, story.order)}")
     lines.append("")
@@ -724,7 +728,7 @@ def render_story_md(root: Path, loc: Located, story: Story) -> str:
             lines += [f"После «{anchor}»:", "", *_steps_md(tuple(_rooted(loc, s) for s in new)), ""]
     if story.implements:
         lines += ["## Реализует", ""]
-        lines += [f"- `{_fmt(_key_of(r))}`" for r in story.implements]
+        lines += [f"- {ref_md(_key_of(r), link)}" for r in story.implements]
         lines.append("")
     if story.requirements:
         lines += ["## Требования", "", *(f"- {q}" for q in story.requirements), ""]
